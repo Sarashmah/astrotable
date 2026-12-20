@@ -15,16 +15,21 @@
 
 ## 快速开始
 
+### 方式一：免服务器直接双击打开（推荐日常离线使用）
+根目录的 **`index.html`** 已通过单文件自包含打包（IIFE 内联 JS + CSS，无 `file://` 跨域限制），下载/克隆本仓库后**直接双击 `index.html`** 即可在浏览器中完整离线运行，也支持直接开启 GitHub Pages（Root `main` 分支）在线访问。
+
+### 方式二：本地开发与重新构建
+
 ```bash
 npm install
-npm run dev
+npm run dev    # 本地热更新开发（源码模板位于 src/app.html）
 ```
 
 常用命令：
 
 ```bash
 npm test       # 运行 15 项天文、多历法与占星核心精度单元测试
-npm run build  # TypeScript 严格校验并打包生产静态文件
+npm run build  # TypeScript 严格校验并重新生成单文件自包含 index.html 与 dist/index.html
 ```
 
 ## 开源与历算说明

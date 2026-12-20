@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist, StateStorage } from 'zustand/middleware';
 import {
   AspectTypeId,
   BodyId,
@@ -80,6 +80,31 @@ interface AstroState {
 }
 
 const DEFAULT_LOCATION: GeoLocation = CURATED_CITIES[0]; // Beijing
+
+const memoryFallback = new Map<string, string>();
+const safeStorage: StateStorage = {
+  getItem: (name) => {
+    try {
+      return window.localStorage.getItem(name);
+    } catch {
+      return memoryFallback.get(name) ?? null;
+    }
+  },
+  setItem: (name, value) => {
+    try {
+      window.localStorage.setItem(name, value);
+    } catch {
+      memoryFallback.set(name, value);
+    }
+  },
+  removeItem: (name) => {
+    try {
+      window.localStorage.removeItem(name);
+    } catch {
+      memoryFallback.delete(name);
+    }
+  },
+};
 
 export const useAstroStore = create<AstroState>()(
   persist(
@@ -286,6 +311,7 @@ export const useAstroStore = create<AstroState>()(
     }),
     {
       name: 'astrotable-storage-v2',
+      storage: createJSONStorage(() => safeStorage),
       partialize: (state) => ({
         location: state.location,
         settings: state.settings,
