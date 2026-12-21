@@ -555,7 +555,7 @@ export function findFixedStarConjunctions(
   stars: FixedStarPosition[],
   orbDeg: number,
   obliquityDeg: number,
-  angles?: Array<{ id: BodyId; lon: number }>
+  angles?: Array<{ id: BodyId; lon: number; tropicalLon?: number }>
 ): FixedStarConjunction[] {
   interface CheckTarget {
     id: BodyId;
@@ -573,7 +573,7 @@ export function findFixedStarConjunctions(
 
   if (angles) {
     for (const a of angles) {
-      const eq = eclipticToEquatorial(a.lon, 0, obliquityDeg);
+      const eq = eclipticToEquatorial(a.tropicalLon ?? a.lon, 0, obliquityDeg);
       targets.push({ id: a.id, lon: a.lon, lat: 0, decDeg: eq.decDeg });
     }
   }

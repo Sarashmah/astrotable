@@ -1,9 +1,10 @@
+import * as Astronomy from 'astronomy-engine';
 import {
   ChartSettings,
   ChartSnapshot,
   GeoLocation,
 } from './types';
-import { dateToJd, eclipticToEquatorial, estimateDeltaT, utcToWallClock } from './math';
+import { eclipticToEquatorial, J2000_JD, utcToWallClock } from './math';
 import { computeAyanamsaDeg } from './zodiac';
 import { defaultEphemerisProvider, EphemerisProvider } from './ephemeris';
 import { computeCalendarBundle } from './calendars';
@@ -63,9 +64,8 @@ export function computeChartSnapshot(
   settings: ChartSettings = DEFAULT_CHART_SETTINGS,
   provider: EphemerisProvider = defaultEphemerisProvider
 ): ChartSnapshot {
-  const jd = dateToJd(utcDate);
-  const yearDec = utcDate.getUTCFullYear() + (utcDate.getUTCMonth() * 30 + utcDate.getUTCDate()) / 365.25;
-  const jde = jd + estimateDeltaT(yearDec) / 86400.0;
+  const astroTime = Astronomy.MakeTime(utcDate);
+  const jde = astroTime.tt + J2000_JD;
 
   const ayanamsaDeg =
     settings.zodiacSystem === 'sidereal'
@@ -106,19 +106,19 @@ export function computeChartSnapshot(
     house: findHouseForLongitude(b.ecliptic.lon, houses.cusps),
   }));
 
-  // 5. Aspects (include ASC & MC with declinations when in geocentric/topocentric modes)
+  // 5. Aspects (include ASC & MC with exact tropical equatorial declinations)
   const includeAngles =
     settings.observerCenter === 'geocentric' || settings.observerCenter === 'topocentric'
       ? [
           {
             id: 'ASC' as const,
             lon: houses.asc,
-            decDeg: eclipticToEquatorial(houses.cusps[0].baselineLon, 0, eph.trueObliquityDeg).decDeg,
+            decDeg: eclipticToEquatorial(houses.tropicalAsc, 0, eph.trueObliquityDeg).decDeg,
           },
           {
             id: 'MC' as const,
             lon: houses.mc,
-            decDeg: eclipticToEquatorial(houses.cusps[9].baselineLon, 0, eph.trueObliquityDeg).decDeg,
+            decDeg: eclipticToEquatorial(houses.tropicalMc, 0, eph.trueObliquityDeg).decDeg,
           },
         ]
       : undefined;
@@ -129,10 +129,10 @@ export function computeChartSnapshot(
   const starAngles =
     settings.observerCenter === 'geocentric' || settings.observerCenter === 'topocentric'
       ? [
-          { id: 'ASC' as const, lon: houses.asc },
-          { id: 'MC' as const, lon: houses.mc },
-          { id: 'DSC' as const, lon: houses.dsc },
-          { id: 'IC' as const, lon: houses.ic },
+          { id: 'ASC' as const, lon: houses.asc, tropicalLon: houses.tropicalAsc },
+          { id: 'MC' as const, lon: houses.mc, tropicalLon: houses.tropicalMc },
+          { id: 'DSC' as const, lon: houses.dsc, tropicalLon: houses.tropicalDsc },
+          { id: 'IC' as const, lon: houses.ic, tropicalLon: houses.tropicalIc },
         ]
       : undefined;
   const fixedStarConjunctions = findFixedStarConjunctions(
@@ -143,14 +143,20 @@ export function computeChartSnapshot(
     starAngles
   );
 
-  // 7. Traditional Dignities, Receptions & Arabic Lots
+  // 7. Traditional Dignities, Aspect-Aware Receptions, Mutual Receptions, Arabic Lots & Almuten Figuris
   const dignities = computeDignityReport(
     bodiesWithHouses,
     houses.cusps,
     houses.asc,
     calendars.planetaryTime.planetaryDayRuler,
     calendars.planetaryTime.currentHourRuler,
-    settings.sectFormulaForLots
+    settings.sectFormulaForLots,
+    aspects,
+    utcDate,
+    settings.zodiacSystem,
+    ayanamsaDeg,
+    eph.northNodeLon,
+    settings.eclipticEpoch
   );
 
   // 7. Observatory Report (Rise/Transit/Set, Twilight, Moon Phase, Eclipses)

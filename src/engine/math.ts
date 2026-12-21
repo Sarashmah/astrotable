@@ -350,12 +350,30 @@ export function getTimezoneOffsetMinutes(date: Date, timeZone: string): number {
     const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
     let hour = get('hour');
     if (hour === 24) hour = 0;
-    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), hour, get('minute'), get('second'));
+    const asUtc = makeUtcDate(get('year'), get('month'), get('day'), hour, get('minute'), get('second')).getTime();
     const utcTrunc = Math.floor(date.getTime() / 1000) * 1000;
     return Math.round((asUtc - utcTrunc) / 60000);
   } catch {
     return 0;
   }
+}
+
+/**
+ * Create a UTC Date safely for ANY astronomical year (including 0..99 CE and BCE negative years),
+ * avoiding JavaScript's notorious Date.UTC(0..99) -> 1900..1999 remapping.
+ */
+export function makeUtcDate(
+  year: number,
+  month1Based: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0
+): Date {
+  const d = new Date(0);
+  d.setUTCFullYear(year, month1Based - 1, day);
+  d.setUTCHours(hour, minute, second, 0);
+  return d;
 }
 
 /**
@@ -371,11 +389,15 @@ export function wallClockToUtc(
   timeZone: string,
   manualUtcOffsetMinutes?: number | null
 ): Date {
-  const naiveUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  const naiveUtcMs = makeUtcDate(year, month, day, hour, minute, second).getTime();
   if (manualUtcOffsetMinutes !== undefined && manualUtcOffsetMinutes !== null) {
     return new Date(naiveUtcMs - manualUtcOffsetMinutes * 60000);
   }
-  // Two-pass fixed-point iteration handles DST transitions cleanly
+  // Historical years prior to ~1850 lack standard IANA zone offsets; avoid Intl quirk for year < 100
+  if (year < 100) {
+    return new Date(naiveUtcMs);
+  }
+  // Three-pass fixed-point iteration handles DST transitions cleanly
   let guess = new Date(naiveUtcMs);
   for (let i = 0; i < 3; i++) {
     const offset = getTimezoneOffsetMinutes(guess, timeZone);
@@ -404,7 +426,9 @@ export function utcToWallClock(
   const offsetMinutes =
     manualUtcOffsetMinutes !== undefined && manualUtcOffsetMinutes !== null
       ? manualUtcOffsetMinutes
-      : getTimezoneOffsetMinutes(date, timeZone);
+      : date.getUTCFullYear() < 100
+        ? 0
+        : getTimezoneOffsetMinutes(date, timeZone);
 
   const shifted = new Date(date.getTime() + offsetMinutes * 60000);
   return {

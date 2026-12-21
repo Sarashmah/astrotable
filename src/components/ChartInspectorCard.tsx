@@ -171,7 +171,7 @@ export const ChartInspectorCard: React.FC<ChartInspectorCardProps> = ({
                 )}
 
                 {dignity && (
-                  <div className="flex items-center gap-1.5 px-2 py-0.5 rounded obs-elevated border obs-border font-mono-num text-[10.5px]">
+                  <div className="flex flex-wrap items-center gap-1.5 px-2 py-0.5 rounded obs-elevated border obs-border font-mono-num text-[10.5px]">
                     <span className="text-[var(--text-muted)]">{t.score}:</span>
                     <span
                       className={
@@ -186,6 +186,21 @@ export const ChartInspectorCard: React.FC<ChartInspectorCardProps> = ({
                     </span>
                     <span className="text-[var(--text-muted)]">·</span>
                     <span>{SOLAR_CONDITION_LABELS[dignity.solarCondition][lang]}</span>
+                    {dignity.receptions.map((rec, i) => (
+                      <button
+                        key={`${rec.host}-${i}`}
+                        type="button"
+                        onClick={() => setInspectedItem({ kind: 'body', id: rec.host })}
+                        className={`inline-flex items-center gap-0.5 px-1 rounded border text-[10px] cursor-pointer ${
+                          rec.mutual
+                            ? 'border-amber-500/50 bg-amber-500/15 text-amber-400'
+                            : 'border-sky-500/40 bg-sky-500/10 text-sky-400'
+                        }`}
+                      >
+                        <span>{rec.mutual ? (lang === 'zh' ? '互容' : 'MR') : lang === 'zh' ? '受接纳' : 'Rec'}</span>
+                        <BodyGlyph id={rec.host} size={10} />
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>

@@ -1,16 +1,21 @@
+import * as Astronomy from 'astronomy-engine';
 import {
   ArabicLot,
+  AspectRecord,
   BodyPosition,
+  DignityKind,
   DignityReport,
+  EclipticEpoch,
   ElementType,
   HouseCusp,
+  MutualReceptionPair,
   PlanetDignity,
-  ReceptionLink,
   SolarCondition,
   TraditionalPlanet,
+  ZodiacSystem,
 } from './types';
-import { angularSeparation, norm360, shortestAngleDiff } from './math';
-import { getSignDegree, getSignIndex, ZODIAC_SIGNS } from './zodiac';
+import { angularSeparation, MS_PER_DAY, norm360, shortestAngleDiff } from './math';
+import { getSignDegree, getSignIndex, transformLongitudeToZodiac, ZODIAC_SIGNS } from './zodiac';
 import { findHouseForLongitude } from './houses';
 import { CHALDEAN_ORDER } from './calendars';
 
@@ -97,16 +102,147 @@ function getSolarCondition(planet: TraditionalPlanet, sunLon: number, planetLon:
   return { condition: 'free', elongation: elong };
 }
 
-function isPlanetAboveHorizon(lon: number, ascLon: number): boolean {
-  // Houses 7..12 are above the horizon: clockwise from ASC (i.e., DSC -> MC -> ASC)
-  // In ecliptic order (counter-clockwise): ASC -> IC -> DSC is BELOW horizon (0..180 from ASC);
-  // DSC -> MC -> ASC is ABOVE horizon (180..360 from ASC).
+/**
+ * Determine whether an ecliptic longitude lies above the geometric horizon (Houses 7..12).
+ * In counter-clockwise zodiac order: ASC -> IC -> DSC is [0, 180) below horizon;
+ * DSC -> MC -> ASC is [180, 360) above horizon.
+ */
+export function isLongitudeAboveHorizon(lon: number, ascLon: number): boolean {
   const rel = norm360(lon - ascLon);
   return rel >= 180 && rel < 360;
 }
 
 /**
- * Compute full Traditional / Classical Dignity, Solar Condition, Sect, Mutual Receptions, and Arabic Lots.
+ * Determine all classical receiving dignities held by each host planet at a given degree.
+ * Merges multiple dignities held by the same host (e.g., Mercury holds both Domicile + Exaltation in Virgo).
+ * Includes minor-dignity reception ('triplicity_term') when a host holds >= 2 of {Triplicity, Term, Face}.
+ */
+function getReceivingHostsAt(
+  lon: number,
+  isDayChart: boolean
+): Map<TraditionalPlanet, DignityKind[]> {
+  const signIndex = getSignIndex(lon);
+  const signDeg = getSignDegree(lon);
+  const signMeta = ZODIAC_SIGNS[signIndex];
+  const triplicityRulers = DOROTHEAN_TRIPLICITY[signMeta.element];
+  const activeTrip = isDayChart ? triplicityRulers[0] : triplicityRulers[1];
+  const termRuler = getTermRuler(signIndex, signDeg);
+  const faceRuler = getFaceRuler(signIndex, signDeg);
+
+  const map = new Map<TraditionalPlanet, DignityKind[]>();
+  const add = (host: TraditionalPlanet, kind: DignityKind) => {
+    const arr = map.get(host) ?? [];
+    if (!arr.includes(kind)) arr.push(kind);
+    map.set(host, arr);
+  };
+
+  add(signMeta.traditionalRuler, 'domicile');
+  if (signMeta.exaltation) {
+    add(signMeta.exaltation, 'exaltation');
+  }
+
+  // Classical double minor dignity reception (any 2+ of active-sect Triplicity, Term, Face)
+  for (const p of TRADITIONAL_PLANETS) {
+    if (map.has(p)) continue;
+    const minors: DignityKind[] = [];
+    if (activeTrip === p) minors.push('triplicity');
+    if (termRuler === p) minors.push('term');
+    if (faceRuler === p) minors.push('face');
+    if (minors.length >= 2) {
+      for (const m of minors) add(p, m);
+    }
+  }
+
+  return map;
+}
+
+/**
+ * Find the Prenatal Syzygy (most recent New Moon or Full Moon immediately prior to utcDate)
+ * and return its ecliptic longitude in the active zodiac.
+ */
+function computePrenatalSyzygy(
+  utcDate: Date,
+  zodiacSystem: ZodiacSystem,
+  ayanamsaDeg: number,
+  northNodeLon: number,
+  eclipticEpoch: EclipticEpoch
+): { lon: number; type: 'new' | 'full' } {
+  try {
+    const searchStart = new Date(utcDate.getTime() - 16 * MS_PER_DAY);
+    const nm = Astronomy.SearchMoonPhase(0, searchStart, 20);
+    const fm = Astronomy.SearchMoonPhase(180, searchStart, 20);
+
+    const tNow = utcDate.getTime();
+    let bestTime: Astronomy.AstroTime | null = null;
+    let bestType: 'new' | 'full' = 'new';
+
+    if (nm && nm.date.getTime() <= tNow) {
+      bestTime = nm;
+      bestType = 'new';
+    }
+    if (fm && fm.date.getTime() <= tNow) {
+      if (!bestTime || fm.date.getTime() > bestTime.date.getTime()) {
+        bestTime = fm;
+        bestType = 'full';
+      }
+    }
+
+    // If neither found (edge), search 32 days back
+    if (!bestTime) {
+      const nm2 = Astronomy.SearchMoonPhase(0, new Date(tNow - 32 * MS_PER_DAY), 35);
+      if (nm2 && nm2.date.getTime() <= tNow) {
+        bestTime = nm2;
+        bestType = 'new';
+      }
+    }
+
+    if (bestTime) {
+      // For New Moon use Sun/Moon conjunction degree; for Full Moon use the Moon's degree (or Sun's if day; standard SAN uses the degree of the lunation light)
+      const body = bestType === 'new' ? Astronomy.Body.Sun : Astronomy.Body.Moon;
+      const vec = Astronomy.GeoVector(body, bestTime, true);
+      const rot =
+        eclipticEpoch === 'j2000'
+          ? Astronomy.Rotation_EQJ_ECL()
+          : Astronomy.Rotation_EQJ_ECT(bestTime);
+      let lon = norm360(Astronomy.SphereFromVector(Astronomy.RotateVector(rot, vec)).lon);
+      if (eclipticEpoch === 'meanOfDate') {
+        lon = norm360(lon - Astronomy.e_tilt(bestTime).dpsi / 3600.0);
+      }
+      return {
+        lon: transformLongitudeToZodiac(lon, zodiacSystem, ayanamsaDeg, northNodeLon),
+        type: bestType,
+      };
+    }
+  } catch {
+    // Fallback below
+  }
+  return { lon: 0, type: 'new' };
+}
+
+/** Add essential dignity scores of all 7 planets at a given degree (for Ibn Ezra Almuten Figuris) */
+function scoreEssentialPoint(
+  lon: number,
+  isDayChart: boolean,
+  scores: Record<TraditionalPlanet, number>
+): void {
+  const signIndex = getSignIndex(lon);
+  const signDeg = getSignDegree(lon);
+  const signMeta = ZODIAC_SIGNS[signIndex];
+  const trip = DOROTHEAN_TRIPLICITY[signMeta.element];
+  const activeTrip = isDayChart ? trip[0] : trip[1];
+  const termRuler = getTermRuler(signIndex, signDeg);
+  const faceRuler = getFaceRuler(signIndex, signDeg);
+
+  scores[signMeta.traditionalRuler] += 5;
+  if (signMeta.exaltation) scores[signMeta.exaltation] += 4;
+  scores[activeTrip] += 3;
+  scores[termRuler] += 2;
+  scores[faceRuler] += 1;
+}
+
+/**
+ * Compute full Traditional / Classical Dignity, Solar Condition, Sect, Hayz,
+ * Aspect-Aware Receptions & Mutual Receptions, Arabic Lots, and Ibn Ezra Almuten Figuris.
  */
 export function computeDignityReport(
   bodies: BodyPosition[],
@@ -114,7 +250,13 @@ export function computeDignityReport(
   ascLon: number,
   planetaryDayRuler: TraditionalPlanet,
   planetaryHourRuler: TraditionalPlanet,
-  sectFormulaForLots: boolean
+  sectFormulaForLots: boolean,
+  aspects: AspectRecord[] = [],
+  utcDate: Date = new Date(),
+  zodiacSystem: ZodiacSystem = 'tropical',
+  ayanamsaDeg = 0,
+  northNodeLon = 0,
+  eclipticEpoch: EclipticEpoch = 'trueOfDate'
 ): DignityReport {
   const byId = new Map<TraditionalPlanet, BodyPosition>();
   for (const b of bodies) {
@@ -125,12 +267,10 @@ export function computeDignityReport(
 
   const sunBody = byId.get('Sun');
   const sunLon = sunBody ? sunBody.ecliptic.lon : 0;
-  // Day chart if Sun is above the horizon (using horizontal altitude if geocentric, else ASC-DSC axis)
-  const isDayChart = sunBody
-    ? sunBody.horizontal.altitudeDeg !== 0
-      ? sunBody.horizontal.altitudeDeg >= 0
-      : isPlanetAboveHorizon(sunLon, ascLon)
-    : true;
+
+  // Strictly anchor Sect to geometric ASC-DSC horizon axis (Houses 7..12 = Day, Houses 1..6 = Night)
+  // so atmospheric refraction near sunrise/sunset never contradicts wheel placement or Hayz.
+  const isDayChart = sunBody ? isLongitudeAboveHorizon(sunLon, ascLon) : true;
 
   const diurnalTeam = new Set<TraditionalPlanet>(['Sun', 'Jupiter', 'Saturn']);
   const nocturnalTeam = new Set<TraditionalPlanet>(['Moon', 'Venus', 'Mars']);
@@ -154,9 +294,9 @@ export function computeDignityReport(
 
     const domicile = domicileRuler === planet;
     const exaltation = exaltationRuler === planet;
-    // Active sect triplicity ruler (or participating ruler)
-    const primaryTrip = isDayChart ? triplicityRulers[0] : triplicityRulers[1];
-    const triplicity = primaryTrip === planet || triplicityRulers[2] === planet;
+    // Active Sect Triplicity ruler gets +3 (matches classical Lilly/Al-Biruni & 5-Rulers display!)
+    const activeTrip = isDayChart ? triplicityRulers[0] : triplicityRulers[1];
+    const triplicity = activeTrip === planet;
     const term = termRuler === planet;
     const face = faceRuler === planet;
     const detriment = signMeta.detriment === planet;
@@ -178,14 +318,14 @@ export function computeDignityReport(
       lon
     );
 
-    // Orientality: rises before Sun (planet longitude is behind Sun in zodiacal order, i.e., sun - planet in (0, 180))
+    // Orientality: planet rises before Sun (Sun is ahead of planet by 0..180° in zodiacal order)
     let orientality: PlanetDignity['orientality'] = 'none';
     if (planet !== 'Sun') {
-      const diff = shortestAngleDiff(lon, sunLon); // positive if Sun is ahead in zodiac -> planet rises BEFORE Sun (Oriental)
+      const diff = shortestAngleDiff(lon, sunLon);
       orientality = diff > 0 ? 'oriental' : 'occidental';
     }
 
-    // Sect status (Mercury aligns with Sun if oriental, Moon if occidental)
+    // Sect status (Mercury aligns with Sun when Oriental, Moon when Occidental)
     let sectStatus: PlanetDignity['sectStatus'] = 'neutral';
     let isDiurnalPlanet = diurnalTeam.has(planet);
     if (planet === 'Mercury') {
@@ -197,11 +337,13 @@ export function computeDignityReport(
       sectStatus = !isDayChart ? 'in_sect' : 'contrary';
     }
 
-    // Hayz: diurnal planet above horizon in day chart in masculine sign; nocturnal planet below horizon in night chart in feminine sign
-    const above = isPlanetAboveHorizon(lon, ascLon);
+    // Classical Hayz (Abu Ma'shar / Al-Biruni / Bonatti):
+    // - Diurnal planet in Day chart, ABOVE horizon, in Masculine sign
+    // - Nocturnal planet in Night chart, ABOVE horizon (nocturnal hemisphere!), in Feminine sign
+    const above = isLongitudeAboveHorizon(lon, ascLon);
     const hayz =
       (isDiurnalPlanet && isDayChart && above && signMeta.polarity === 'masculine') ||
-      (!isDiurnalPlanet && !isDayChart && !above && signMeta.polarity === 'feminine');
+      (!isDiurnalPlanet && !isDayChart && above && signMeta.polarity === 'feminine');
 
     planetReports.push({
       planet,
@@ -235,52 +377,93 @@ export function computeDignityReport(
     });
   }
 
-  // Compute Receptions & Mutual Receptions (Domicile / Exaltation / Triplicity+Term)
-  const reportByPlanet = new Map<TraditionalPlanet, PlanetDignity>(
-    planetReports.map((r) => [r.planet, r])
-  );
-  const mutualReceptions: DignityReport['mutualReceptions'] = [];
-  const seenMutual = new Set<string>();
-
-  for (const pA of planetReports) {
-    const checkTargets: Array<{ target: TraditionalPlanet; type: ReceptionLink['type'] }> = [];
-    if (pA.rulers.domicile !== pA.planet) {
-      checkTargets.push({ target: pA.rulers.domicile, type: 'domicile' });
-    }
-    if (pA.rulers.exaltation && pA.rulers.exaltation !== pA.planet) {
-      checkTargets.push({ target: pA.rulers.exaltation, type: 'exaltation' });
-    }
-
-    for (const item of checkTargets) {
-      const pB = reportByPlanet.get(item.target);
-      if (!pB) continue;
-      let bReceivesA: string | null = null;
-      if (pB.rulers.domicile === pA.planet) bReceivesA = 'domicile';
-      else if (pB.rulers.exaltation === pA.planet) bReceivesA = 'exaltation';
-
-      const mutual = bReceivesA !== null;
-      pA.receptions.push({
-        target: item.target,
-        type: item.type,
-        mutual,
-      });
-
-      if (mutual && bReceivesA) {
-        const key = [pA.planet, pB.planet].sort().join('-');
-        if (!seenMutual.has(key)) {
-          seenMutual.add(key);
-          mutualReceptions.push({
-            planetA: pA.planet,
-            planetB: pB.planet,
-            dignityAtoB: item.type,
-            dignityBtoA: bReceivesA,
-          });
-        }
-      }
-    }
+  // Index major Ptolemaic longitude aspects between traditional planets
+  const majorAspectMap = new Map<string, AspectRecord>();
+  for (const asp of aspects) {
+    if (asp.dimension !== 'longitude' || !asp.major) continue;
+    majorAspectMap.set(`${asp.bodyA}|${asp.bodyB}`, asp);
+    majorAspectMap.set(`${asp.bodyB}|${asp.bodyA}`, asp);
   }
 
-  // Compute Major Arabic / Hellenistic Lots
+  // Compute host dignities map for each planet's position
+  const hostsByPlanet = new Map<TraditionalPlanet, Map<TraditionalPlanet, DignityKind[]>>();
+  for (const p of planetReports) {
+    hostsByPlanet.set(p.planet, getReceivingHostsAt(p.lon, isDayChart));
+  }
+
+  // Compute Classical Aspect-Aware Receptions & Mutual Receptions
+  const mutualReceptions: MutualReceptionPair[] = [];
+  const seenMutualPairs = new Set<string>();
+
+  for (const pA of planetReports) {
+    const hostsAtA = hostsByPlanet.get(pA.planet)!;
+
+    for (const [host, bReceivesA] of hostsAtA.entries()) {
+      if (host === pA.planet) continue;
+      const hostsAtB = hostsByPlanet.get(host);
+      if (!hostsAtB) continue;
+
+      const aReceivesB = hostsAtB.get(pA.planet) ?? [];
+      const connectingAspect = majorAspectMap.get(`${pA.planet}|${host}`) ?? null;
+
+      const isMajorDignity = (d: DignityKind) => d === 'domicile' || d === 'exaltation';
+      const isMutual = aReceivesB.length > 0;
+      const hasMajorBoth =
+        isMutual &&
+        bReceivesA.some(isMajorDignity) &&
+        aReceivesB.some(isMajorDignity);
+
+      if (isMutual && (hasMajorBoth || connectingAspect !== null)) {
+        // Mutual Reception: recorded on both planets' receptions AND deduplicated in mutualReceptions
+        pA.receptions.push({
+          host,
+          dignities: bReceivesA,
+          mutual: true,
+          mutualDignities: aReceivesB,
+          aspectType: connectingAspect ? connectingAspect.type : null,
+          aspectOrb: connectingAspect ? connectingAspect.orb : null,
+        });
+
+        const pairKey = [pA.planet, host].sort().join('-');
+        if (!seenMutualPairs.has(pairKey)) {
+          seenMutualPairs.add(pairKey);
+          mutualReceptions.push({
+            planetA: pA.planet,
+            planetB: host,
+            bReceivesA,
+            aReceivesB,
+            aspectType: connectingAspect ? connectingAspect.type : null,
+            aspectOrb: connectingAspect ? connectingAspect.orb : null,
+            major: hasMajorBoth,
+          });
+        }
+      } else if (!isMutual && connectingAspect !== null) {
+        // One-way Classical Reception: requires connecting Ptolemaic aspect!
+        pA.receptions.push({
+          host,
+          dignities: bReceivesA,
+          mutual: false,
+          aspectType: connectingAspect.type,
+          aspectOrb: connectingAspect.orb,
+        });
+      }
+    }
+
+    // Sort: mutual receptions first, then by tightest aspect orb
+    pA.receptions.sort((x, y) => {
+      if (x.mutual !== y.mutual) return x.mutual ? -1 : 1;
+      return (x.aspectOrb ?? 99) - (y.aspectOrb ?? 99);
+    });
+  }
+
+  // Sort mutual receptions: major + aspected first
+  mutualReceptions.sort((x, y) => {
+    const scoreX = (x.major ? 2 : 0) + (x.aspectType ? 1 : 0);
+    const scoreY = (y.major ? 2 : 0) + (y.aspectType ? 1 : 0);
+    return scoreY - scoreX;
+  });
+
+  // Compute Major Hellenistic / Arabic Lots (Paulus Alexandrinus)
   const moonLon = byId.get('Moon')?.ecliptic.lon ?? 0;
   const venusLon = byId.get('Venus')?.ecliptic.lon ?? 0;
   const mercuryLon = byId.get('Mercury')?.ecliptic.lon ?? 0;
@@ -329,14 +512,38 @@ export function computeDignityReport(
     makeLot('PartOfCourage', courageLon, useDayFormula ? 'ASC + Fortune - ♂' : 'ASC + ♂ - Fortune'),
   ];
 
-  // Quick Almuten candidate: highest combined essential score + planetary day/hour weight
+  // Ibn Ezra Almuten Figuris: score essential dignities at 5 Hylegical points
+  // (Sun, Moon, ASC, Part of Fortune, Prenatal Syzygy) + Planetary Day (+7) & Hour (+6)
+  const syzygy = computePrenatalSyzygy(
+    utcDate,
+    zodiacSystem,
+    ayanamsaDeg,
+    northNodeLon,
+    eclipticEpoch
+  );
+
+  const almutenScores: Record<TraditionalPlanet, number> = {
+    Sun: 0,
+    Moon: 0,
+    Mercury: 0,
+    Venus: 0,
+    Mars: 0,
+    Jupiter: 0,
+    Saturn: 0,
+  };
+
+  for (const ptLon of [sunLon, moonLon, ascLon, fortuneLon, syzygy.lon]) {
+    scoreEssentialPoint(ptLon, isDayChart, almutenScores);
+  }
+  almutenScores[planetaryDayRuler] += 7;
+  almutenScores[planetaryHourRuler] += 6;
+
   let almuten: TraditionalPlanet = 'Sun';
-  let bestScore = -999;
-  for (const r of planetReports) {
-    const score = r.essentialScore + (r.isPlanetaryDayRuler ? 7 : 0) + (r.isPlanetaryHourRuler ? 6 : 0);
-    if (score > bestScore) {
-      bestScore = score;
-      almuten = r.planet;
+  let bestScore = -1;
+  for (const p of TRADITIONAL_PLANETS) {
+    if (almutenScores[p] > bestScore) {
+      bestScore = almutenScores[p];
+      almuten = p;
     }
   }
 
@@ -344,6 +551,9 @@ export function computeDignityReport(
     isDayChart,
     sectLight: isDayChart ? 'Sun' : 'Moon',
     almutenFigurisCandidate: almuten,
+    almutenScores,
+    prenatalSyzygyLon: syzygy.lon,
+    prenatalSyzygyType: syzygy.type,
     planets: planetReports,
     mutualReceptions,
     lots,

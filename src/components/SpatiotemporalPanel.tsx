@@ -15,6 +15,7 @@ import {
   formatClockHours,
   formatUtcOffset,
   jdToDate,
+  makeUtcDate,
   MS_PER_DAY,
   pad2,
   utcToWallClock,
@@ -224,7 +225,7 @@ export const SpatiotemporalPanel: React.FC<SpatiotemporalPanelProps> = ({ snapsh
       targetM += 12;
       adjY -= 1;
     }
-    const maxDay = new Date(Date.UTC(adjY, targetM, 0)).getUTCDate();
+    const maxDay = makeUtcDate(adjY, targetM + 1, 0).getUTCDate();
     const targetD = Math.min(wc.day, maxDay);
     const nextUtc = wallClockToUtc(
       adjY,

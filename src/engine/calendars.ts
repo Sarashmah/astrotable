@@ -14,16 +14,13 @@ import {
 import {
   dateToJd,
   equationOfTimeMinutes,
-  estimateDeltaT,
-  gastHours,
   gmstHours,
   jdToMjd,
+  makeUtcDate,
   MS_PER_DAY,
   norm24,
   norm360,
-  nutationArcsec,
   pad2,
-  trueObliquityDeg,
   utcToWallClock,
 } from './math';
 
@@ -87,11 +84,11 @@ export function jdnToWeekday(jdn: number): number {
 }
 
 function getIsoWeekAndDayOfYear(year: number, month: number, day: number): { isoWeek: number; dayOfYear: number } {
-  const d = new Date(Date.UTC(year, month - 1, day));
-  const startOfYear = new Date(Date.UTC(year, 0, 1));
+  const d = makeUtcDate(year, month, day);
+  const startOfYear = makeUtcDate(year, 1, 1);
   const dayOfYear = Math.floor((d.getTime() - startOfYear.getTime()) / MS_PER_DAY) + 1;
 
-  const target = new Date(Date.UTC(year, month - 1, day));
+  const target = makeUtcDate(year, month, day);
   const dayNr = (target.getUTCDay() + 6) % 7; // Mon=0..Sun=6
   target.setUTCDate(target.getUTCDate() - dayNr + 3);
   const firstThursday = target.getTime();
@@ -285,9 +282,9 @@ function buildSuiMonths(wsYear: number): LunarMonthSpan[] {
   const cached = suiCache.get(wsYear);
   if (cached) return cached;
 
-  // 1. Find Winter Solstice of wsYear (Dec ~21) and wsYear+1
-  const ws1Time = Astronomy.SearchSunLongitude(270, new Date(Date.UTC(wsYear, 11, 1)), 35);
-  const ws2Time = Astronomy.SearchSunLongitude(270, new Date(Date.UTC(wsYear + 1, 11, 1)), 35);
+  // 1. Find Winter Solstice of wsYear (Dec ~21) and wsYear+1 (safe for years 0..99 via makeUtcDate)
+  const ws1Time = Astronomy.SearchSunLongitude(270, makeUtcDate(wsYear, 12, 1), 35);
+  const ws2Time = Astronomy.SearchSunLongitude(270, makeUtcDate(wsYear + 1, 12, 1), 35);
   if (!ws1Time || !ws2Time) {
     return [];
   }
@@ -405,14 +402,15 @@ export function computeChineseCalendar(
   utcDate: Date,
   sunTropicalLon: number,
   localClockHour: number,
-  tstHours: number,
   useTrueSolarTimeForGanzhi: boolean,
-  localCivilJdn: number
+  localCivilJdn: number,
+  longitudeDeg: number,
+  eotMin: number
 ): ChineseCalendarInfo {
   const cstDay = toCstDayNumber(utcDate);
   const gregYear = utcDate.getUTCFullYear();
 
-  // Search Sui of gregYear - 1, gregYear, gregYear + 1 to find the span containing cstDay
+  // Search Sui of gregYear - 1, gregYear, gregYear - 2 to find the span containing cstDay
   let matched: LunarMonthSpan | null = null;
   for (const wsYear of [gregYear - 1, gregYear, gregYear - 2]) {
     const spans = buildSuiMonths(wsYear);
@@ -445,9 +443,8 @@ export function computeChineseCalendar(
     25
   );
 
-  // Ganzhi Year Pillar switches at Lichun (315 deg)
-  // If in Jan/Feb before Lichun (sun lon in [270..315)), ganzhi year is gregYear - 1
-  const lichunThisYear = Astronomy.SearchSunLongitude(315, new Date(Date.UTC(gregYear, 0, 20)), 25);
+  // Ganzhi Year Pillar switches at Lichun (315 deg) — safe for all years via makeUtcDate
+  const lichunThisYear = Astronomy.SearchSunLongitude(315, makeUtcDate(gregYear, 1, 15), 35);
   const gzYearNum =
     lichunThisYear && utcDate.getTime() < lichunThisYear.date.getTime() ? gregYear - 1 : gregYear;
   const yearStemIdx = (((gzYearNum - 4) % 10) + 10) % 10;
@@ -467,10 +464,27 @@ export function computeChineseCalendar(
   const monthStemIdx = (firstMonthStem + gzMonthOffset) % 10;
   const ganzhiMonth = `${HEAVENLY_STEMS[monthStemIdx]}${EARTHLY_BRANCHES[monthBranchIdx]}`;
 
-  // Ganzhi Day Pillar: JDN(1949-10-01) = 2433191 is 甲子 (idx 0) => (jdn + 49) % 60
-  const effectiveHour = useTrueSolarTimeForGanzhi ? tstHours : localClockHour;
+  // Ganzhi Day & Hour Pillar:
+  // When using True Solar Time, derive BOTH True Solar Date (JDN) and True Solar Hour
+  // from the continuous true-solar timestamp so midnight wraparound in far-West/far-East cities
+  // (e.g., Urumqi 00:30 CST = 22:20 prev-day TST) is 100% exact!
+  let baseJdnForGz = localCivilJdn;
+  let effectiveHour = localClockHour;
+  if (useTrueSolarTimeForGanzhi) {
+    const tstMs = utcDate.getTime() + (longitudeDeg / 15.0) * 3600000 + eotMin * 60000;
+    const tstDate = new Date(tstMs);
+    baseJdnForGz = gregorianToJdn(
+      tstDate.getUTCFullYear(),
+      tstDate.getUTCMonth() + 1,
+      tstDate.getUTCDate()
+    );
+    effectiveHour =
+      tstDate.getUTCHours() +
+      tstDate.getUTCMinutes() / 60 +
+      tstDate.getUTCSeconds() / 3600;
+  }
   // Late Zi hour (23:00-24:00) advances day stem-branch in traditional BaZi
-  const dayJdnForGz = effectiveHour >= 23 ? localCivilJdn + 1 : localCivilJdn;
+  const dayJdnForGz = effectiveHour >= 23 ? baseJdnForGz + 1 : baseJdnForGz;
   const dayIdx60 = (((dayJdnForGz + 49) % 60) + 60) % 60;
   const dayStemIdx = dayIdx60 % 10;
   const ganzhiDay = getGanzhiFromIndex(dayIdx60);
@@ -550,7 +564,11 @@ export function computePlanetaryTime(
   // Local midnight UTC of current civil date
   const localShifted = new Date(utcDate.getTime() + utcOffsetMinutes * 60000);
   const localMidnightUtc = new Date(
-    Date.UTC(localShifted.getUTCFullYear(), localShifted.getUTCMonth(), localShifted.getUTCDate()) -
+    makeUtcDate(
+      localShifted.getUTCFullYear(),
+      localShifted.getUTCMonth() + 1,
+      localShifted.getUTCDate()
+    ).getTime() -
       utcOffsetMinutes * 60000
   );
 
@@ -693,14 +711,14 @@ export function computeCalendarBundle(
     formattedDate: formatCalDate(jul.year, jul.month, jul.day),
   };
 
-  // Time scales: JD, JDE, MJD, GMST, LST, LMT, TST, EoT
+  // Time scales: unified single-source-of-truth with Astronomy Engine (IAU nutation + full Espenak/Meeus ΔT)
+  const astroTime = Astronomy.MakeTime(utcDate);
   const jd = dateToJd(utcDate);
-  const yearDec = utcDate.getUTCFullYear() + (dayOfYear - 1) / 365.25;
-  const deltaTSeconds = estimateDeltaT(yearDec);
-  const jde = jd + deltaTSeconds / 86400.0;
+  const deltaTSeconds = (astroTime.tt - astroTime.ut) * 86400.0;
+  const jde = astroTime.tt + 2451545.0;
   const mjd = jdToMjd(jd);
   const gmst = gmstHours(jd);
-  const gast = gastHours(jd, jde);
+  const gast = norm24(Astronomy.SiderealTime(astroTime));
   const lstHours = norm24(gast + location.longitude / 15.0);
 
   const utcHours =
@@ -711,8 +729,9 @@ export function computeCalendarBundle(
   const lmtHours = norm24(utcHours + location.longitude / 15.0);
   const eotMin = equationOfTimeMinutes(jde, sunApparentRaDeg);
   const tstHours = norm24(lmtHours + eotMin / 60.0);
-  const obl = trueObliquityDeg(jde);
-  const { deltaPsi } = nutationArcsec(jde);
+  const tilt = Astronomy.e_tilt(astroTime);
+  const obl = tilt.tobl;
+  const deltaPsi = tilt.dpsi;
 
   const timeScales: TimeScalesInfo = {
     utcDate,
@@ -760,9 +779,10 @@ export function computeCalendarBundle(
     utcDate,
     sunTropicalLon,
     localClockHour,
-    tstHours,
     useTrueSolarTimeForGanzhi,
-    civilJdn
+    civilJdn,
+    location.longitude,
+    eotMin
   );
 
   return {

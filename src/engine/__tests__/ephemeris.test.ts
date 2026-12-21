@@ -60,9 +60,30 @@ describe('Ephemeris, Zodiac & Reference Frame Transformations', () => {
     expect(Math.abs(shortestAngleDiff(sunTrop, sunLah.ecliptic.lon) + lahiri.ayanamsaDeg)).toBeLessThan(0.001);
     expect(sunLah.deltaLon).toBeCloseTo(-lahiri.ayanamsaDeg, 3);
 
-    // In Draconic zodiac, active North Node is EXACTLY at 0° Aries!
+    // In Draconic zodiac, active North Node is EXACTLY at 0° Aries and stationary (speed ~ 0°/d)!
     const dracNode = draconic.bodies.find((b) => b.id === 'TrueNode')!;
     expect(angularSeparation(dracNode.ecliptic.lon, 0)).toBeLessThan(1e-6);
+    expect(Math.abs(dracNode.ecliptic.speedLon)).toBeLessThan(0.005);
+
+    // Draconic Sun speed equals Tropical Sun speed minus Tropical TrueNode speed
+    const tropSunSpeed = trop.bodies.find((b) => b.id === 'Sun')!.ecliptic.speedLon;
+    const tropNodeSpeed = trop.bodies.find((b) => b.id === 'TrueNode')!.ecliptic.speedLon;
+    const dracSunSpeed = draconic.bodies.find((b) => b.id === 'Sun')!.ecliptic.speedLon;
+    expect(dracSunSpeed).toBeCloseTo(tropSunSpeed - tropNodeSpeed, 2);
+
+    // Lunar Nodes & Mean Lilith expose declination speeds for Applying/Separating Parallels
+    for (const ptId of ['TrueNode', 'SouthNode', 'MeanLilith'] as const) {
+      const pt = trop.bodies.find((b) => b.id === ptId)!;
+      expect(typeof pt.equatorial.speedDecDegPerDay).toBe('number');
+      expect(Number.isFinite(pt.equatorial.speedDecDegPerDay!)).toBe(true);
+    }
+    const meanNodeSnap = computeChartSnapshot(j2000Date, GREENWICH, {
+      ...DEFAULT_CHART_SETTINGS,
+      nodeType: 'mean',
+    });
+    const meanNodePt = meanNodeSnap.bodies.find((b) => b.id === 'MeanNode')!;
+    expect(typeof meanNodePt.equatorial.speedDecDegPerDay).toBe('number');
+    expect(Number.isFinite(meanNodePt.equatorial.speedDecDegPerDay!)).toBe(true);
   });
 
   it('transforms Geocentric <-> Topocentric <-> Heliocentric <-> Planetocentric accurately', () => {

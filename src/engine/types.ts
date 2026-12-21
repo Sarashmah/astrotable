@@ -202,6 +202,10 @@ export interface HouseSystemResult {
   mc: number;
   dsc: number;
   ic: number;
+  tropicalAsc: number; // Always Tropical True-of-Date ASC (for equatorial declinations)
+  tropicalMc: number;
+  tropicalDsc: number;
+  tropicalIc: number;
   vertex: number;
   eastPoint: number;
   armc: number; // Right Ascension of MC in deg
@@ -284,10 +288,34 @@ export interface EclipseEvent {
 
 export type SolarCondition = 'sun' | 'cazimi' | 'combust' | 'under_beams' | 'free';
 
+export type DignityKind = 'domicile' | 'exaltation' | 'triplicity' | 'term' | 'face';
+
 export interface ReceptionLink {
-  target: TraditionalPlanet;
-  type: 'domicile' | 'exaltation' | 'triplicity' | 'term' | 'face';
+  /** The host planet whose dignity receives this planet */
+  host: TraditionalPlanet;
+  /** All dignities the host holds at this planet's degree (merged if e.g. domicile + exaltation) */
+  dignities: DignityKind[];
+  /** Whether a Mutual Reception exists between this planet and host */
   mutual: boolean;
+  /** If mutual, the dignities this planet holds at the host's degree */
+  mutualDignities?: DignityKind[];
+  /** Ptolemaic aspect connecting the two planets, if any */
+  aspectType: AspectTypeId | null;
+  aspectOrb: number | null;
+}
+
+export interface MutualReceptionPair {
+  planetA: TraditionalPlanet;
+  planetB: TraditionalPlanet;
+  /** Dignities planetB holds over planetA's position (how B receives A) */
+  bReceivesA: DignityKind[];
+  /** Dignities planetA holds over planetB's position (how A receives B) */
+  aReceivesB: DignityKind[];
+  /** Connecting Ptolemaic aspect, if any (null = sign-only / disconnected mutual reception) */
+  aspectType: AspectTypeId | null;
+  aspectOrb: number | null;
+  /** True if at least one side is domicile or exaltation on both sides */
+  major: boolean;
 }
 
 export interface PlanetDignity {
@@ -335,13 +363,11 @@ export interface DignityReport {
   isDayChart: boolean;
   sectLight: 'Sun' | 'Moon';
   almutenFigurisCandidate: TraditionalPlanet;
+  almutenScores: Record<TraditionalPlanet, number>;
+  prenatalSyzygyLon: number;
+  prenatalSyzygyType: 'new' | 'full';
   planets: PlanetDignity[];
-  mutualReceptions: Array<{
-    planetA: TraditionalPlanet;
-    planetB: TraditionalPlanet;
-    dignityAtoB: string;
-    dignityBtoA: string;
-  }>;
+  mutualReceptions: MutualReceptionPair[];
   lots: ArabicLot[];
 }
 

@@ -18,6 +18,7 @@ import {
   dateToJd,
   eclipticToEquatorial,
   julianCenturies,
+  makeUtcDate,
   MS_PER_DAY,
   norm360,
   shortestAngleDiff,
@@ -276,23 +277,24 @@ export class AstronomyEngineProvider implements EphemerisProvider {
     const tPrevM = time.AddDays(-dtMoon);
     const tNextM = time.AddDays(dtMoon);
 
-    // Compute Sun baseline (always needed for calendars, Equation of Time, and Solar Conditions)
+    // Compute geocentric apparent Sun (for calendars, Equation of Time, and Solar Conditions)
     const sunGeoVec = Astronomy.GeoVector(Astronomy.Body.Sun, time, true);
     const sunBaselineSph = eqjVectorToEclipticSpherical(sunGeoVec, time, 'trueOfDate');
-    const sunEq = Astronomy.Equator(Astronomy.Body.Sun, time, observer, true, true);
+    const sunGeoEqd = Astronomy.EquatorFromVector(
+      Astronomy.RotateVector(Astronomy.Rotation_EQJ_EQD(time), sunGeoVec)
+    );
     const sunTropicalLon = sunBaselineSph.lon;
-    const sunApparentRaDeg = sunEq.ra * 15.0;
+    const sunApparentRaDeg = sunGeoEqd.ra * 15.0;
 
     // North Node (True & Mean) in active epoch for Draconic transform and points
-    const activeNodeLonBaseline =
-      settings.nodeType === 'true'
-        ? computeTrueNorthNodeLon(time, 'trueOfDate')
-        : computeMeanNorthNodeLon(time, 'trueOfDate');
-
-    const activeNodeLonEpoch =
-      settings.nodeType === 'true'
-        ? computeTrueNorthNodeLon(time, settings.eclipticEpoch)
-        : computeMeanNorthNodeLon(time, settings.eclipticEpoch);
+    const calcNode = (t: Astronomy.AstroTime, ep: EclipticEpoch) =>
+      settings.nodeType === 'true' ? computeTrueNorthNodeLon(t, ep) : computeMeanNorthNodeLon(t, ep);
+    const activeNodeLonBaseline = calcNode(time, 'trueOfDate');
+    const activeNodeLonEpoch = calcNode(time, settings.eclipticEpoch);
+    const activeNodeLonPrev = calcNode(tPrevP, settings.eclipticEpoch);
+    const activeNodeLonNext = calcNode(tNextP, settings.eclipticEpoch);
+    const activeNodeLonPrevM = calcNode(tPrevM, settings.eclipticEpoch);
+    const activeNodeLonNextM = calcNode(tNextM, settings.eclipticEpoch);
 
     // Choose which solar-system bodies to display for the selected observer center
     let solarBodies: Array<MajorPlanet | 'Earth'>;
@@ -355,7 +357,19 @@ export class AstronomyEngineProvider implements EphemerisProvider {
         ayanamsaDeg,
         activeNodeLonEpoch
       );
-      const transSpeedLon = shortestAngleDiff(framePrev.lon, frameNext.lon) / (2 * dt);
+      const transPrevLon = transformLongitudeToZodiac(
+        framePrev.lon,
+        settings.zodiacSystem,
+        ayanamsaDeg,
+        isMoon ? activeNodeLonPrevM : activeNodeLonPrev
+      );
+      const transNextLon = transformLongitudeToZodiac(
+        frameNext.lon,
+        settings.zodiacSystem,
+        ayanamsaDeg,
+        isMoon ? activeNodeLonNextM : activeNodeLonNext
+      );
+      const transSpeedLon = shortestAngleDiff(transPrevLon, transNextLon) / (2 * dt);
       const transSpeedLat = (frameNext.lat - framePrev.lat) / (2 * dt);
 
       const ecliptic = makeEclipticCoord(
@@ -448,34 +462,59 @@ export class AstronomyEngineProvider implements EphemerisProvider {
     // Add Lunar Nodes & Mean Black Moon Lilith in geocentric/topocentric modes
     if (settings.observerCenter === 'geocentric' || settings.observerCenter === 'topocentric') {
       const nodeId: BodyId = settings.nodeType === 'true' ? 'TrueNode' : 'MeanNode';
-      const calcNode = (t: Astronomy.AstroTime, ep: EclipticEpoch) =>
-        settings.nodeType === 'true' ? computeTrueNorthNodeLon(t, ep) : computeMeanNorthNodeLon(t, ep);
 
       const nodeBasePrev = calcNode(tPrevP, 'trueOfDate');
       const nodeBaseNext = calcNode(tNextP, 'trueOfDate');
       const nodeSpeed = shortestAngleDiff(nodeBasePrev, nodeBaseNext) / (2 * dtPlanet);
 
-      const addPoint = (id: BodyId, baseLon: number, frameLon: number, speed: number) => {
+      const addPoint = (
+        id: BodyId,
+        baseLon: number,
+        frameLon: number,
+        basePrevLon: number,
+        baseNextLon: number,
+        framePrevLon: number,
+        frameNextLon: number,
+        baseSpeed: number
+      ) => {
         const trans = transformLongitudeToZodiac(
           frameLon,
           settings.zodiacSystem,
           ayanamsaDeg,
           activeNodeLonEpoch
         );
+        const transPrev = transformLongitudeToZodiac(
+          framePrevLon,
+          settings.zodiacSystem,
+          ayanamsaDeg,
+          activeNodeLonPrev
+        );
+        const transNext = transformLongitudeToZodiac(
+          frameNextLon,
+          settings.zodiacSystem,
+          ayanamsaDeg,
+          activeNodeLonNext
+        );
+        const transSpeed = shortestAngleDiff(transPrev, transNext) / (2 * dtPlanet);
+
         const eq = eclipticToEquatorial(baseLon, 0, trueObl);
+        const eqPrev = eclipticToEquatorial(basePrevLon, 0, trueObl);
+        const eqNext = eclipticToEquatorial(baseNextLon, 0, trueObl);
+        const speedDec = (eqNext.decDeg - eqPrev.decDeg) / (2 * dtPlanet);
         const hor = Astronomy.Horizon(time, observer, eq.raDeg / 15.0, eq.decDeg, 'normal');
         const signMeta = getSignMeta(trans);
 
         bodies.push({
           id,
           category: getCategory(id),
-          baseline: makeEclipticCoord(baseLon, 0, 0, speed, 0),
-          ecliptic: makeEclipticCoord(trans, 0, 0, speed, 0),
+          baseline: makeEclipticCoord(baseLon, 0, 0, baseSpeed, 0),
+          ecliptic: makeEclipticCoord(trans, 0, 0, transSpeed, 0),
           deltaLon: shortestAngleDiff(baseLon, trans),
           equatorial: {
             raHours: eq.raDeg / 15.0,
             raDeg: eq.raDeg,
             decDeg: eq.decDeg,
+            speedDecDegPerDay: speedDec,
             isOutOfBounds: false,
           },
           horizontal: {
@@ -483,8 +522,8 @@ export class AstronomyEngineProvider implements EphemerisProvider {
             azimuthDeg: hor.azimuth,
           },
           heliocentric: { lon: 0, lat: 0, distanceAu: 0 },
-          retrograde: speed < 0,
-          stationary: Math.abs(speed) < 0.003,
+          retrograde: transSpeed < 0,
+          stationary: Math.abs(transSpeed) < 0.003,
           house: 1,
           traditionalRuler: signMeta.traditionalRuler,
           modernRuler: signMeta.modernRuler,
@@ -493,18 +532,44 @@ export class AstronomyEngineProvider implements EphemerisProvider {
         });
       };
 
-      addPoint(nodeId, activeNodeLonBaseline, activeNodeLonEpoch, nodeSpeed);
-      addPoint('SouthNode', norm360(activeNodeLonBaseline + 180), norm360(activeNodeLonEpoch + 180), nodeSpeed);
+      addPoint(
+        nodeId,
+        activeNodeLonBaseline,
+        activeNodeLonEpoch,
+        nodeBasePrev,
+        nodeBaseNext,
+        activeNodeLonPrev,
+        activeNodeLonNext,
+        nodeSpeed
+      );
+      addPoint(
+        'SouthNode',
+        norm360(activeNodeLonBaseline + 180),
+        norm360(activeNodeLonEpoch + 180),
+        norm360(nodeBasePrev + 180),
+        norm360(nodeBaseNext + 180),
+        norm360(activeNodeLonPrev + 180),
+        norm360(activeNodeLonNext + 180),
+        nodeSpeed
+      );
 
       const lilithBase = computeMeanLilithLon(time, 'trueOfDate');
       const lilithFrame = computeMeanLilithLon(time, settings.eclipticEpoch);
-      const lilithSpeed =
-        shortestAngleDiff(
-          computeMeanLilithLon(tPrevP, 'trueOfDate'),
-          computeMeanLilithLon(tNextP, 'trueOfDate')
-        ) /
-        (2 * dtPlanet);
-      addPoint('MeanLilith', lilithBase, lilithFrame, lilithSpeed);
+      const lilithBasePrev = computeMeanLilithLon(tPrevP, 'trueOfDate');
+      const lilithBaseNext = computeMeanLilithLon(tNextP, 'trueOfDate');
+      const lilithFramePrev = computeMeanLilithLon(tPrevP, settings.eclipticEpoch);
+      const lilithFrameNext = computeMeanLilithLon(tNextP, settings.eclipticEpoch);
+      const lilithSpeed = shortestAngleDiff(lilithBasePrev, lilithBaseNext) / (2 * dtPlanet);
+      addPoint(
+        'MeanLilith',
+        lilithBase,
+        lilithFrame,
+        lilithBasePrev,
+        lilithBaseNext,
+        lilithFramePrev,
+        lilithFrameNext,
+        lilithSpeed
+      );
     }
 
     return {
@@ -524,7 +589,7 @@ export class AstronomyEngineProvider implements EphemerisProvider {
     const observer = new Astronomy.Observer(location.latitude, location.longitude, location.elevation);
     const wc = utcToWallClock(utcDate, location.timezone, location.manualUtcOffsetMinutes);
     const localMidnightUtc = new Date(
-      Date.UTC(wc.year, wc.month - 1, wc.day, 0, 0, 0) - utcOffsetMinutes * 60000
+      makeUtcDate(wc.year, wc.month, wc.day, 0, 0, 0).getTime() - utcOffsetMinutes * 60000
     );
 
     const searchSunAlt = (dir: 1 | -1, altDeg: number): Date | null => {

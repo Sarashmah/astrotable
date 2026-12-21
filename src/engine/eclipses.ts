@@ -4,7 +4,7 @@ import {
   EclipseEvent,
   GeoLocation,
 } from './types';
-import { dateToJd, estimateDeltaT, MS_PER_DAY, norm360 } from './math';
+import { dateToJd, J2000_JD, MS_PER_DAY, norm360 } from './math';
 import { computeAyanamsaDeg, getSignDegree, getSignIndex, transformLongitudeToZodiac } from './zodiac';
 import { computeMeanNorthNodeLon, computeTrueNorthNodeLon } from './ephemeris';
 
@@ -35,9 +35,7 @@ function getBodyEclipticLonAt(
     epochLon = norm360(tropicalLon - tilt.dpsi / 3600.0);
   }
 
-  const jd = dateToJd(peakDate);
-  const yearDec = peakDate.getUTCFullYear() + (peakDate.getUTCMonth() * 30 + peakDate.getUTCDate()) / 365.25;
-  const jde = jd + estimateDeltaT(yearDec) / 86400.0;
+  const jde = time.tt + J2000_JD;
   const ayan =
     settings.zodiacSystem === 'sidereal'
       ? computeAyanamsaDeg(

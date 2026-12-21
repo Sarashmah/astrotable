@@ -9,6 +9,7 @@ import {
   julianToJdn,
 } from '../calendars';
 import { computeChartSnapshot, DEFAULT_CHART_SETTINGS } from '../computeChart';
+import { wallClockToUtc } from '../math';
 import { GeoLocation } from '../types';
 
 const BEIJING: GeoLocation = {
@@ -117,5 +118,85 @@ describe('Multi-Calendar Conversions', () => {
     expect(monPreDawn.calendars.planetaryTime.beforeSunrise).toBe(true);
     expect(monPreDawn.calendars.planetaryTime.civilWeekdayRuler).toBe('Moon');
     expect(monPreDawn.calendars.planetaryTime.planetaryDayRuler).toBe('Sun');
+  });
+
+  it('handles True Solar Time Ganzhi midnight wraparound (Urumqi & Harbin) without off-by-one day bugs', () => {
+    const URUMQI: GeoLocation = {
+      name: '乌鲁木齐',
+      nameEn: 'Urumqi',
+      country: 'CN',
+      latitude: 43.8256,
+      longitude: 87.6168,
+      elevation: 800,
+      timezone: 'Asia/Shanghai',
+    };
+    const HARBIN: GeoLocation = {
+      name: '哈尔滨',
+      nameEn: 'Harbin',
+      country: 'CN',
+      latitude: 45.8038,
+      longitude: 126.535,
+      elevation: 150,
+      timezone: 'Asia/Shanghai',
+    };
+
+    // Baseline Day Pillars at noon on 2026-12-19 and 2026-12-20 in Beijing
+    const day19 = computeChartSnapshot(new Date('2026-12-19T04:00:00Z'), BEIJING).calendars.chinese.ganzhiDay;
+    const day20 = computeChartSnapshot(new Date('2026-12-20T04:00:00Z'), BEIJING).calendars.chinese.ganzhiDay;
+    expect(day19).not.toBe(day20);
+
+    // Urumqi 2026-12-20 00:30 CST (= 2026-12-19 16:30 UTC):
+    // Longitude 87.62°E is ~2h09m behind 120°E -> TST is ~22:22 on PREVIOUS day (2026-12-19)!
+    const urumqiTst = computeChartSnapshot(new Date('2026-12-19T16:30:00Z'), URUMQI, {
+      ...DEFAULT_CHART_SETTINGS,
+      useTrueSolarTimeForGanzhi: true,
+    });
+    expect(urumqiTst.calendars.chinese.ganzhiDay).toBe(day19);
+    expect(urumqiTst.calendars.chinese.ganzhiHour.endsWith('亥')).toBe(true);
+
+    // With civil clock instead of TST, 00:30 CST belongs to 2026-12-20 (子时)
+    const urumqiCivil = computeChartSnapshot(new Date('2026-12-19T16:30:00Z'), URUMQI, {
+      ...DEFAULT_CHART_SETTINGS,
+      useTrueSolarTimeForGanzhi: false,
+    });
+    expect(urumqiCivil.calendars.chinese.ganzhiDay).toBe(day20);
+    expect(urumqiCivil.calendars.chinese.ganzhiHour.endsWith('子')).toBe(true);
+
+    // Harbin 2026-12-19 23:50 CST (= 2026-12-19 15:50 UTC):
+    // Longitude 126.54°E is ~26m ahead of 120°E -> TST is ~00:18 on NEXT day (2026-12-20)!
+    const harbinTst = computeChartSnapshot(new Date('2026-12-19T15:50:00Z'), HARBIN, {
+      ...DEFAULT_CHART_SETTINGS,
+      useTrueSolarTimeForGanzhi: true,
+    });
+    expect(harbinTst.calendars.chinese.ganzhiDay).toBe(day20);
+    expect(harbinTst.calendars.chinese.ganzhiHour.endsWith('子')).toBe(true);
+  });
+
+  it('preserves historical years 0..99 CE and matches Equation of Time with Solar Noon', () => {
+    const year50 = wallClockToUtc(50, 6, 15, 12, 0, 0, 'UTC');
+    expect(year50.getUTCFullYear()).toBe(50);
+    expect(year50.getUTCMonth()).toBe(5);
+    expect(year50.getUTCDate()).toBe(15);
+
+    const GREENWICH: GeoLocation = {
+      name: '格林尼治',
+      nameEn: 'Greenwich',
+      country: 'GB',
+      latitude: 51.4769,
+      longitude: 0,
+      elevation: 46,
+      timezone: 'UTC',
+    };
+    const snap50 = computeChartSnapshot(year50, GREENWICH, DEFAULT_CHART_SETTINGS);
+    expect(snap50.calendars.gregorian.year).toBe(50);
+    expect(Number.isFinite(snap50.calendars.timeScales.jd)).toBe(true);
+
+    // Equation of Time verification: at Greenwich (0°E) on Nov 3 (near annual peak +16.4m),
+    // mean noon (12:00 UTC) minus solar noon UTC equals EoT within 0.1 min
+    const nov3 = computeChartSnapshot(new Date('2026-11-03T12:00:00Z'), GREENWICH, DEFAULT_CHART_SETTINGS);
+    expect(nov3.observatory.solarNoonUtc).not.toBeNull();
+    const meanNoonMs = Date.UTC(2026, 10, 3, 12, 0, 0);
+    const eotFromNoonMin = (meanNoonMs - nov3.observatory.solarNoonUtc!.getTime()) / 60000;
+    expect(Math.abs(nov3.calendars.timeScales.equationOfTimeMinutes - eotFromNoonMin)).toBeLessThan(0.15);
   });
 });
