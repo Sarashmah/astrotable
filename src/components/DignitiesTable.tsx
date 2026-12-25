@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { BookOpen, Table2 } from 'lucide-react';
 import { ChartSnapshot, DignityKind, SolarCondition, TraditionalPlanet } from '../engine/types';
-import { formatDms, pad2 } from '../engine/math';
+import { getDegreeEssentialRulers } from '../engine/dignities';
+import { formatDms, formatLocalDateTime, pad2 } from '../engine/math';
 import { ZODIAC_SIGNS } from '../engine/zodiac';
 import {
   ASPECT_LABELS,
@@ -508,6 +509,216 @@ export const DignitiesTable: React.FC<DignitiesTableProps> = ({ snapshot }) => {
             })}
           </tbody>
         </table>
+      </div>
+
+      {/* Five Classical Key Points: Sun, Moon, Part of Fortune, ASC, Prenatal New Moon */}
+      <div className="px-3 pt-3">
+        <div className="obs-elevated/35 border obs-border rounded-md overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b obs-border bg-[var(--bg-elevated)]/55">
+            <span className="font-mono-num text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              {lang === 'zh'
+                ? '五大核心点（日 · 月 · 福点 · 上升 · 出生前最后一次新月）'
+                : '5 Classical Key Points (Sun · Moon · Fortune · ASC · Prenatal New Moon)'}
+            </span>
+            <span className="font-mono-num text-[10px] text-[var(--text-muted)]">
+              {lang === 'zh' ? '含五重先天尊贵主星（庙/旺/三分/界/面）' : 'With 5-fold Essential Rulers'}
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-[11px] whitespace-nowrap">
+              <thead className="border-b obs-border text-[10px] text-[var(--text-muted)]">
+                <tr>
+                  <th className="text-left px-2.5 py-1 font-medium">{lang === 'zh' ? '核心点' : 'Point'}</th>
+                  <th className="text-left px-2 py-1 font-medium">{lang === 'zh' ? '星座与度数' : 'Sign & Deg'}</th>
+                  <th className="text-center px-2 py-1 font-medium">{lang === 'zh' ? '宫位' : 'House'}</th>
+                  <th className="text-left px-2 py-1 font-medium">{lang === 'zh' ? '庙 · 旺' : 'Dom · Ex'}</th>
+                  <th className="text-left px-2 py-1 font-medium">{lang === 'zh' ? '三分 (昼/夜/协)' : 'Trip (D/N/P)'}</th>
+                  <th className="text-left px-2 py-1 font-medium">{lang === 'zh' ? '界 · 面 (区间)' : 'Term & Face'}</th>
+                  <th className="text-left px-2 py-1 font-medium">{lang === 'zh' ? '补充说明' : 'Notes'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-hairline)] font-mono-num">
+                {(() => {
+                  const sunBody = snapshot.bodies.find((b) => b.id === 'Sun');
+                  const moonBody = snapshot.bodies.find((b) => b.id === 'Moon');
+                  const pof = dignities.lots.find((l) => l.id === 'PartOfFortune');
+                  const ascLon = snapshot.houses.asc;
+                  const pnm = dignities.prenatalNewMoon;
+
+                  const rows = [
+                    sunBody
+                      ? {
+                          key: 'Sun',
+                          glyphId: 'Sun' as const,
+                          label: lang === 'zh' ? '太阳' : 'Sun',
+                          lon: sunBody.ecliptic.lon,
+                          house: sunBody.house,
+                          rulers: getDegreeEssentialRulers(sunBody.ecliptic.lon),
+                          note: dignities.isDayChart
+                            ? lang === 'zh'
+                              ? '昼生盘区间主光'
+                              : 'Day Sect Light'
+                            : lang === 'zh'
+                              ? '夜生盘地平下'
+                              : 'Below Horizon (Night)',
+                          clickableId: 'Sun' as const,
+                        }
+                      : null,
+                    moonBody
+                      ? {
+                          key: 'Moon',
+                          glyphId: 'Moon' as const,
+                          label: lang === 'zh' ? '月亮' : 'Moon',
+                          lon: moonBody.ecliptic.lon,
+                          house: moonBody.house,
+                          rulers: getDegreeEssentialRulers(moonBody.ecliptic.lon),
+                          note: !dignities.isDayChart
+                            ? lang === 'zh'
+                              ? '夜生盘区间主光'
+                              : 'Night Sect Light'
+                            : lang === 'zh'
+                              ? `月相 ${snapshot.observatory.moonPhaseDeg.toFixed(0)}°`
+                              : `Phase ${snapshot.observatory.moonPhaseDeg.toFixed(0)}°`,
+                          clickableId: 'Moon' as const,
+                        }
+                      : null,
+                    pof
+                      ? {
+                          key: 'PartOfFortune',
+                          glyphId: 'PartOfFortune' as const,
+                          label: lang === 'zh' ? '福点' : 'Part of Fortune',
+                          lon: pof.lon,
+                          house: pof.house,
+                          rulers: getDegreeEssentialRulers(pof.lon),
+                          note: pof.formulaLabel,
+                          clickableId: 'PartOfFortune' as const,
+                        }
+                      : null,
+                    {
+                      key: 'ASC',
+                      glyphId: 'ASC' as const,
+                      label: lang === 'zh' ? '上升点 (ASC)' : 'Ascendant',
+                      lon: ascLon,
+                      house: 1,
+                      rulers: getDegreeEssentialRulers(ascLon),
+                      note:
+                        lang === 'zh'
+                          ? `命主星：${BODY_LABELS[getDegreeEssentialRulers(ascLon).domicile].zh}`
+                          : `Chart Ruler: ${BODY_LABELS[getDegreeEssentialRulers(ascLon).domicile].en}`,
+                      clickableId: 'ASC' as const,
+                    },
+                    pnm
+                      ? {
+                          key: 'PrenatalNewMoon',
+                          glyphId: 'Moon' as const,
+                          label: lang === 'zh' ? '产前最后一次新月' : 'Prenatal New Moon',
+                          lon: pnm.lon,
+                          house: pnm.house,
+                          rulers: pnm.rulers,
+                          note: `${formatLocalDateTime(pnm.utcDate, snapshot.location.timezone, snapshot.location.manualUtcOffsetMinutes)} (${lang === 'zh' ? `前 ${pnm.daysBeforeChart.toFixed(1)} 天` : `-${pnm.daysBeforeChart.toFixed(1)}d`})`,
+                          clickableId: null,
+                        }
+                      : null,
+                  ].filter((r): r is NonNullable<typeof r> => r !== null);
+
+                  return rows.map((row) => {
+                    const s = ZODIAC_SIGNS[Math.floor(row.lon / 30) % 12];
+                    const sDeg = row.lon % 30;
+                    const [tD, tN, tP] = row.rulers.triplicity;
+                    return (
+                      <tr
+                        key={row.key}
+                        onClick={() => row.clickableId && setSelectedBody(row.clickableId)}
+                        className={row.clickableId ? 'hover:bg-[var(--bg-hover)]/55 cursor-pointer' : ''}
+                      >
+                        <td className="px-2.5 py-1.5 font-sans font-medium">
+                          <span className="inline-flex items-center gap-1.5">
+                            <BodyGlyph
+                              id={row.glyphId}
+                              size={12}
+                              color={
+                                row.key === 'Sun' || row.key === 'PartOfFortune'
+                                  ? 'var(--accent-amber)'
+                                  : 'var(--accent-primary)'
+                              }
+                            />
+                            <span>{row.label}</span>
+                          </span>
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <span className="inline-flex items-center gap-1">
+                            <SignGlyph signIndex={s.index} size={12} color={ELEMENT_COLOR_VAR[s.element]} />
+                            <span>{formatDms(sDeg, false, false)}</span>
+                            <span style={{ color: ELEMENT_COLOR_VAR[s.element] }}>
+                              {lang === 'zh' ? s.nameZh.slice(0, 2) : s.abbr}
+                            </span>
+                          </span>
+                        </td>
+                        <td className="px-2 py-1.5 text-center text-[var(--text-secondary)]">
+                          H{row.house}
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <span className="inline-flex items-center gap-1">
+                            <span title={BODY_LABELS[row.rulers.domicile][lang]}>
+                              <BodyGlyph id={row.rulers.domicile} size={11} />
+                            </span>
+                            <span className="text-[var(--text-muted)]">/</span>
+                            {row.rulers.exaltation ? (
+                              <span title={BODY_LABELS[row.rulers.exaltation][lang]}>
+                                <BodyGlyph id={row.rulers.exaltation} size={11} />
+                              </span>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">—</span>
+                            )}
+                          </span>
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <span className="inline-flex items-center gap-0.5 text-[10px]">
+                            {[
+                              { r: tD, act: dignities.isDayChart },
+                              { r: tN, act: !dignities.isDayChart },
+                              { r: tP, act: false },
+                            ].map((tr, i) => (
+                              <span
+                                key={i}
+                                className={`inline-flex items-center px-0.5 rounded ${
+                                  tr.act ? 'text-teal-400 font-semibold' : 'text-[var(--text-muted)]'
+                                }`}
+                              >
+                                <BodyGlyph id={tr.r} size={10} />
+                              </span>
+                            ))}
+                          </span>
+                        </td>
+                        <td className="px-2 py-1.5 text-[10px]">
+                          <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                            <span className="inline-flex items-center gap-0.5">
+                              <span className="text-[var(--text-muted)]">{lang === 'zh' ? '界' : 'T'}</span>
+                              <BodyGlyph id={row.rulers.term} size={10} />
+                              <span>
+                                {pad2(row.rulers.termRange[0])}–{pad2(row.rulers.termRange[1])}°
+                              </span>
+                            </span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <span className="text-[var(--text-muted)]">{lang === 'zh' ? '面' : 'F'}</span>
+                              <BodyGlyph id={row.rulers.face} size={10} />
+                              <span>
+                                {pad2(row.rulers.faceRange[0])}–{pad2(row.rulers.faceRange[1])}°
+                              </span>
+                            </span>
+                          </span>
+                        </td>
+                        <td className="px-2 py-1.5 text-[10.5px] text-[var(--text-muted)] font-sans">
+                          {row.note}
+                        </td>
+                      </tr>
+                    );
+                  });
+                })()}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       {/* Lower Split: Mutual Receptions + Hellenistic/Arabic Lots */}

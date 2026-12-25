@@ -1,5 +1,6 @@
 import * as Astronomy from 'astronomy-engine';
 import {
+  BodyId,
   ChartSettings,
   ChartSnapshot,
   GeoLocation,
@@ -12,6 +13,38 @@ import { computeHouses, findHouseForLongitude } from './houses';
 import { computeAspects, DEFAULT_ASPECT_ORBS, DEFAULT_ENABLED_ASPECTS } from './aspects';
 import { computeDignityReport } from './dignities';
 import { computeFixedStars, findFixedStarConjunctions } from './fixedStars';
+
+/** Default visible elements on the Chart Wheel (Part of Fortune ON by default!) */
+export const DEFAULT_VISIBLE_WHEEL_BODIES: Record<BodyId, boolean> = {
+  Sun: true,
+  Moon: true,
+  Mercury: true,
+  Venus: true,
+  Mars: true,
+  Jupiter: true,
+  Saturn: true,
+  Uranus: true,
+  Neptune: true,
+  Pluto: true,
+  Earth: true,
+  Chiron: false,
+  Ceres: false,
+  Pallas: false,
+  Juno: false,
+  Vesta: false,
+  TrueNode: true,
+  MeanNode: true,
+  SouthNode: false,
+  MeanLilith: true,
+  PartOfFortune: true,
+  PartOfSpirit: false,
+  Vertex: false,
+  EastPoint: false,
+  ASC: true,
+  MC: true,
+  DSC: true,
+  IC: true,
+};
 
 export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   zodiacSystem: 'tropical',
@@ -32,6 +65,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   showEphemerisSource: true,
   fixedStarOrbDeg: 1.5,
   showFixedStarsOnWheel: true,
+  visibleWheelBodies: { ...DEFAULT_VISIBLE_WHEEL_BODIES },
 };
 
 export function buildFrameDescription(settings: ChartSettings): string {
@@ -106,7 +140,11 @@ export function computeChartSnapshot(
     house: findHouseForLongitude(b.ecliptic.lon, houses.cusps),
   }));
 
-  // 5. Aspects (include ASC & MC with exact tropical equatorial declinations)
+  // 5. Aspects (include ASC & MC with exact tropical equatorial declinations; include asteroids only when toggled on)
+  const visMap = settings.visibleWheelBodies ?? DEFAULT_VISIBLE_WHEEL_BODIES;
+  const aspectBodies = bodiesWithHouses.filter(
+    (b) => b.category !== 'asteroid' || (visMap[b.id] ?? false)
+  );
   const includeAngles =
     settings.observerCenter === 'geocentric' || settings.observerCenter === 'topocentric'
       ? [
@@ -122,7 +160,7 @@ export function computeChartSnapshot(
           },
         ]
       : undefined;
-  const aspects = computeAspects(bodiesWithHouses, settings, includeAngles);
+  const aspects = computeAspects(aspectBodies, settings, includeAngles);
 
   // 6. Major Fixed Stars & Conjunctions
   const fixedStars = computeFixedStars(utcDate, settings, ayanamsaDeg, eph.northNodeLon);

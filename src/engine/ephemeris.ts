@@ -25,6 +25,7 @@ import {
   utcToWallClock,
 } from './math';
 import { getSignDegree, getSignIndex, getSignMeta, transformLongitudeToZodiac } from './zodiac';
+import { ASTEROID_ELEMENTS, computeAsteroidHelioEqjVector } from './asteroids';
 
 export interface EphemerisProvider {
   readonly id: string;
@@ -77,6 +78,7 @@ function getCategory(id: BodyId): BodyPosition['category'] {
   if (id === 'Mercury' || id === 'Venus' || id === 'Mars' || id === 'Earth') return 'personal';
   if (id === 'Jupiter' || id === 'Saturn') return 'social';
   if (id === 'Uranus' || id === 'Neptune' || id === 'Pluto') return 'outer';
+  if (id === 'Chiron' || id === 'Ceres' || id === 'Pallas' || id === 'Juno' || id === 'Vesta') return 'asteroid';
   if (id === 'TrueNode' || id === 'MeanNode' || id === 'SouthNode') return 'node';
   if (id === 'ASC' || id === 'MC' || id === 'DSC' || id === 'IC') return 'angle';
   if (id === 'PartOfFortune' || id === 'PartOfSpirit') return 'lot';
@@ -457,6 +459,127 @@ export class AstronomyEngineProvider implements EphemerisProvider {
         magnitude,
         illumination,
       });
+    }
+
+    // Add 5 Major Asteroids / Centaur (Chiron, Ceres, Pallas, Juno, Vesta)
+    {
+      const rotEqjToEqdNow = Astronomy.Rotation_EQJ_EQD(time);
+      const rotEqjToEqdPrev = Astronomy.Rotation_EQJ_EQD(tPrevP);
+      const rotEqjToEqdNext = Astronomy.Rotation_EQJ_EQD(tNextP);
+      const earthNow = Astronomy.HelioVector(Astronomy.Body.Earth, time);
+      const earthPrev = Astronomy.HelioVector(Astronomy.Body.Earth, tPrevP);
+      const earthNext = Astronomy.HelioVector(Astronomy.Body.Earth, tNextP);
+
+      const centerNow =
+        settings.observerCenter === 'planetocentric'
+          ? Astronomy.HelioVector(BODY_TO_ASTRO[settings.centerPlanet], time)
+          : earthNow;
+      const centerPrev =
+        settings.observerCenter === 'planetocentric'
+          ? Astronomy.HelioVector(BODY_TO_ASTRO[settings.centerPlanet], tPrevP)
+          : earthPrev;
+      const centerNext =
+        settings.observerCenter === 'planetocentric'
+          ? Astronomy.HelioVector(BODY_TO_ASTRO[settings.centerPlanet], tNextP)
+          : earthNext;
+
+      const subVec = (a: Astronomy.Vector, b: Astronomy.Vector, tm: Astronomy.AstroTime) =>
+        new Astronomy.Vector(a.x - b.x, a.y - b.y, a.z - b.z, tm);
+
+      for (const ast of ASTEROID_ELEMENTS) {
+        const hNow = computeAsteroidHelioEqjVector(ast.id, time);
+        const hPrev = computeAsteroidHelioEqjVector(ast.id, tPrevP);
+        const hNext = computeAsteroidHelioEqjVector(ast.id, tNextP);
+
+        const gBaseNow = subVec(hNow, earthNow, time);
+        const gBasePrev = subVec(hPrev, earthPrev, tPrevP);
+        const gBaseNext = subVec(hNext, earthNext, tNextP);
+
+        const baseNowSph = eqjVectorToEclipticSpherical(gBaseNow, time, 'trueOfDate');
+        const basePrevSph = eqjVectorToEclipticSpherical(gBasePrev, tPrevP, 'trueOfDate');
+        const baseNextSph = eqjVectorToEclipticSpherical(gBaseNext, tNextP, 'trueOfDate');
+        const baseSpeedLon = shortestAngleDiff(basePrevSph.lon, baseNextSph.lon) / (2 * dtPlanet);
+        const baseSpeedLat = (baseNextSph.lat - basePrevSph.lat) / (2 * dtPlanet);
+
+        const vNow =
+          settings.observerCenter === 'heliocentric' ? hNow : subVec(hNow, centerNow, time);
+        const vPrev =
+          settings.observerCenter === 'heliocentric' ? hPrev : subVec(hPrev, centerPrev, tPrevP);
+        const vNext =
+          settings.observerCenter === 'heliocentric' ? hNext : subVec(hNext, centerNext, tNextP);
+
+        const fNowSph = eqjVectorToEclipticSpherical(vNow, time, settings.eclipticEpoch);
+        const fPrevSph = eqjVectorToEclipticSpherical(vPrev, tPrevP, settings.eclipticEpoch);
+        const fNextSph = eqjVectorToEclipticSpherical(vNext, tNextP, settings.eclipticEpoch);
+
+        const transLon = transformLongitudeToZodiac(
+          fNowSph.lon,
+          settings.zodiacSystem,
+          ayanamsaDeg,
+          activeNodeLonEpoch
+        );
+        const transPrev = transformLongitudeToZodiac(
+          fPrevSph.lon,
+          settings.zodiacSystem,
+          ayanamsaDeg,
+          activeNodeLonPrev
+        );
+        const transNext = transformLongitudeToZodiac(
+          fNextSph.lon,
+          settings.zodiacSystem,
+          ayanamsaDeg,
+          activeNodeLonNext
+        );
+        const transSpeedLon = shortestAngleDiff(transPrev, transNext) / (2 * dtPlanet);
+        const transSpeedLat = (fNextSph.lat - fPrevSph.lat) / (2 * dtPlanet);
+
+        const eqdNow = Astronomy.EquatorFromVector(Astronomy.RotateVector(rotEqjToEqdNow, gBaseNow));
+        const eqdPrev = Astronomy.EquatorFromVector(Astronomy.RotateVector(rotEqjToEqdPrev, gBasePrev));
+        const eqdNext = Astronomy.EquatorFromVector(Astronomy.RotateVector(rotEqjToEqdNext, gBaseNext));
+        const speedDec = (eqdNext.dec - eqdPrev.dec) / (2 * dtPlanet);
+        const hor = Astronomy.Horizon(time, observer, eqdNow.ra, eqdNow.dec, 'normal');
+        const helioSph = eqjVectorToEclipticSpherical(hNow, time, settings.eclipticEpoch);
+        const signMeta = getSignMeta(transLon);
+
+        bodies.push({
+          id: ast.id,
+          category: 'asteroid',
+          baseline: makeEclipticCoord(
+            baseNowSph.lon,
+            baseNowSph.lat,
+            baseNowSph.distanceAu,
+            baseSpeedLon,
+            baseSpeedLat
+          ),
+          ecliptic: makeEclipticCoord(
+            transLon,
+            fNowSph.lat,
+            fNowSph.distanceAu,
+            transSpeedLon,
+            transSpeedLat
+          ),
+          deltaLon: shortestAngleDiff(baseNowSph.lon, transLon),
+          equatorial: {
+            raHours: eqdNow.ra,
+            raDeg: eqdNow.ra * 15,
+            decDeg: eqdNow.dec,
+            speedDecDegPerDay: speedDec,
+            isOutOfBounds: Math.abs(eqdNow.dec) > trueObl,
+          },
+          horizontal: {
+            altitudeDeg: hor.altitude,
+            azimuthDeg: hor.azimuth,
+          },
+          heliocentric: helioSph,
+          retrograde: transSpeedLon < 0,
+          stationary: Math.abs(transSpeedLon) < 0.005,
+          house: 1,
+          traditionalRuler: signMeta.traditionalRuler,
+          modernRuler: signMeta.modernRuler,
+          magnitude: null,
+          illumination: null,
+        });
+      }
     }
 
     // Add Lunar Nodes & Mean Black Moon Lilith in geocentric/topocentric modes

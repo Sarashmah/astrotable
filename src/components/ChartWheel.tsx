@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Download, Eye, EyeOff, FileText, Info, Maximize2, Minimize2 } from 'lucide-react';
+import { Download, Eye, EyeOff, FileText, Info, Layers, Maximize2, Minimize2 } from 'lucide-react';
 import { AspectRecord, BodyId, ChartSnapshot } from '../engine/types';
+import { DEFAULT_VISIBLE_WHEEL_BODIES } from '../engine/computeChart';
 import { analyzeHouse } from '../engine/inspector';
 import {
   cosD,
@@ -155,6 +156,7 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
   const [hoveredHouse, setHoveredHouse] = useState<number | null>(null);
   const [hoveredSign, setHoveredSign] = useState<number | null>(null);
   const [sourceInfoOpen, setSourceInfoOpen] = useState(false);
+  const [elementsMenuOpen, setElementsMenuOpen] = useState(false);
 
   const isGeoLike =
     snapshot.settings.observerCenter === 'geocentric' ||
@@ -163,35 +165,161 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
   // Anchor ASC to 9 o'clock for geocentric/topocentric; 0° Aries to 9 o'clock for helio/planetocentric
   const originLon = isGeoLike ? snapshot.houses.asc : 0;
 
-  const displayBodies = useMemo(
-    () =>
-      snapshot.bodies.filter(
-        (b) =>
-          b.id !== 'SouthNode' &&
-          (!snapshot.settings.traditionalMode ||
-            !['Uranus', 'Neptune', 'Pluto', 'MeanLilith'].includes(b.id))
-      ),
-    [snapshot.bodies, snapshot.settings.traditionalMode]
+  const visMap = useMemo(
+    () => ({
+      ...DEFAULT_VISIBLE_WHEEL_BODIES,
+      ...(snapshot.settings.visibleWheelBodies || {}),
+    }),
+    [snapshot.settings.visibleWheelBodies]
   );
+
+  const toggleWheelBody = (id: BodyId) => {
+    const next = { ...visMap, [id]: !visMap[id] };
+    // Keep North Node toggle synced between TrueNode and MeanNode
+    if (id === 'TrueNode' || id === 'MeanNode') {
+      next.TrueNode = !visMap[id];
+      next.MeanNode = !visMap[id];
+    }
+    updateSettings({ visibleWheelBodies: next });
+  };
+
+  const applyWheelPreset = (preset: 'default' | 'traditional' | 'all_with_asteroids' | 'planets_only') => {
+    const base: Record<BodyId, boolean> = { ...DEFAULT_VISIBLE_WHEEL_BODIES };
+    if (preset === 'traditional') {
+      (['Uranus', 'Neptune', 'Pluto', 'Chiron', 'Ceres', 'Pallas', 'Juno', 'Vesta', 'TrueNode', 'MeanNode', 'SouthNode', 'MeanLilith', 'PartOfSpirit', 'Vertex', 'EastPoint'] as BodyId[]).forEach(
+        (id) => {
+          base[id] = false;
+        }
+      );
+      base.PartOfFortune = true;
+    } else if (preset === 'all_with_asteroids') {
+      (['Chiron', 'Ceres', 'Pallas', 'Juno', 'Vesta', 'SouthNode', 'PartOfFortune', 'PartOfSpirit', 'Vertex', 'EastPoint'] as BodyId[]).forEach(
+        (id) => {
+          base[id] = true;
+        }
+      );
+    } else if (preset === 'planets_only') {
+      (['Chiron', 'Ceres', 'Pallas', 'Juno', 'Vesta', 'TrueNode', 'MeanNode', 'SouthNode', 'MeanLilith', 'PartOfFortune', 'PartOfSpirit', 'Vertex', 'EastPoint'] as BodyId[]).forEach(
+        (id) => {
+          base[id] = false;
+        }
+      );
+    }
+    updateSettings({ visibleWheelBodies: base });
+  };
+
+  interface WheelRenderItem {
+    id: BodyId;
+    lon: number;
+    signIndex: number;
+    signDeg: number;
+    house: number;
+    retrograde: boolean;
+    isLotOrPoint?: boolean;
+  }
+
+  const displayBodies = useMemo<WheelRenderItem[]>(() => {
+    const items: WheelRenderItem[] = [];
+    for (const b of snapshot.bodies) {
+      if (!visMap[b.id]) continue;
+      items.push({
+        id: b.id,
+        lon: b.ecliptic.lon,
+        signIndex: b.ecliptic.signIndex,
+        signDeg: b.ecliptic.signDeg,
+        house: b.house,
+        retrograde: b.retrograde,
+        isLotOrPoint: b.category === 'node' || b.category === 'point',
+      });
+    }
+    if (isGeoLike) {
+      const pof = snapshot.dignities.lots.find((l) => l.id === 'PartOfFortune');
+      if (pof && visMap.PartOfFortune) {
+        items.push({
+          id: 'PartOfFortune',
+          lon: pof.lon,
+          signIndex: pof.signIndex,
+          signDeg: pof.signDeg,
+          house: pof.house,
+          retrograde: false,
+          isLotOrPoint: true,
+        });
+      }
+      const pos = snapshot.dignities.lots.find((l) => l.id === 'PartOfSpirit');
+      if (pos && visMap.PartOfSpirit) {
+        items.push({
+          id: 'PartOfSpirit',
+          lon: pos.lon,
+          signIndex: pos.signIndex,
+          signDeg: pos.signDeg,
+          house: pos.house,
+          retrograde: false,
+          isLotOrPoint: true,
+        });
+      }
+      if (visMap.Vertex) {
+        const vLon = snapshot.houses.vertex;
+        const vH =
+          snapshot.houses.cusps.findIndex((_, i) => {
+            const start = snapshot.houses.cusps[i].lon;
+            const end = snapshot.houses.cusps[(i + 1) % 12].lon;
+            return norm360(vLon - start) < norm360(end - start);
+          }) + 1;
+        items.push({
+          id: 'Vertex',
+          lon: vLon,
+          signIndex: Math.floor(norm360(vLon) / 30) % 12,
+          signDeg: norm360(vLon) % 30,
+          house: vH || 1,
+          retrograde: false,
+          isLotOrPoint: true,
+        });
+      }
+      if (visMap.EastPoint) {
+        const epLon = snapshot.houses.eastPoint;
+        items.push({
+          id: 'EastPoint',
+          lon: epLon,
+          signIndex: Math.floor(norm360(epLon) / 30) % 12,
+          signDeg: norm360(epLon) % 30,
+          house: 1,
+          retrograde: false,
+          isLotOrPoint: true,
+        });
+      }
+    }
+    return items;
+  }, [snapshot.bodies, snapshot.dignities.lots, snapshot.houses, isGeoLike, visMap]);
+
+  const visibleIdSet = useMemo(() => {
+    const set = new Set<BodyId>(displayBodies.map((d) => d.id));
+    if (isGeoLike) {
+      set.add('ASC');
+      set.add('MC');
+      set.add('DSC');
+      set.add('IC');
+    }
+    return set;
+  }, [displayBodies, isGeoLike]);
 
   const labelAngles = useMemo(
     () =>
       resolveLabelAngles(
-        displayBodies.map((b) => ({ id: b.id, lon: b.ecliptic.lon })),
-        displayBodies.length > 11 ? 9.8 : 10.6
+        displayBodies.map((b) => ({ id: b.id, lon: b.lon })),
+        displayBodies.length > 14 ? 8.8 : displayBodies.length > 11 ? 9.6 : 10.5
       ),
     [displayBodies]
   );
 
   const bodyLonMap = useMemo(() => {
     const map = new Map<BodyId, number>();
-    for (const b of snapshot.bodies) map.set(b.id, b.ecliptic.lon);
+    for (const b of displayBodies) map.set(b.id, b.lon);
     map.set('ASC', snapshot.houses.asc);
     map.set('MC', snapshot.houses.mc);
     map.set('DSC', snapshot.houses.dsc);
     map.set('IC', snapshot.houses.ic);
     return map;
-  }, [snapshot.bodies, snapshot.houses]);
+  }, [displayBodies, snapshot.houses]);
 
   const activeFocusBody = hoveredBody ?? selectedBody;
 
@@ -205,7 +333,7 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
   // Compact bodies list for the bottom-left Aspectarian Grid
   const miniGridBodies = useMemo(() => {
     const core = displayBodies
-      .filter((b) => !['TrueNode', 'MeanNode', 'MeanLilith'].includes(b.id))
+      .filter((b) => !b.isLotOrPoint)
       .map((b) => b.id);
     if (isGeoLike) {
       return [...core, 'ASC' as BodyId, 'MC' as BodyId];
@@ -261,7 +389,114 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
           </span>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0 relative">
+          <button
+            onClick={() => setElementsMenuOpen((v) => !v)}
+            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono-num border cursor-pointer ${
+              elementsMenuOpen
+                ? 'border-amber-500/60 text-amber-400 bg-amber-500/15'
+                : 'border-[var(--accent-primary)]/45 text-[var(--accent-primary)] bg-[var(--accent-primary)]/10'
+            }`}
+            title={lang === 'zh' ? '自由选择星盘上显示的行星、小行星、虚点与福点' : 'Customize Visible Wheel Elements'}
+          >
+            <Layers className="w-3 h-3" />
+            <span>{lang === 'zh' ? `星体(${displayBodies.length})` : `Elem(${displayBodies.length})`}</span>
+          </button>
+
+          {elementsMenuOpen && (
+            <div className="absolute right-0 top-full mt-1 z-40 w-[305px] obs-panel border obs-border-strong rounded-md shadow-2xl p-2.5 space-y-2 text-[11px]">
+              <div className="flex items-center justify-between border-b obs-border pb-1.5">
+                <span className="font-mono-num text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  {lang === 'zh' ? '星盘显示元素配置' : 'Wheel Elements'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setElementsMenuOpen(false)}
+                  className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  {lang === 'zh' ? '收起' : 'Close'}
+                </button>
+              </div>
+
+              {/* Quick Presets */}
+              <div className="flex flex-wrap gap-1 font-mono-num text-[10px]">
+                {[
+                  { id: 'default' as const, zh: '默认(含福点)', en: 'Default+PoF' },
+                  { id: 'traditional' as const, zh: '古典七曜+福点', en: 'Trad 7+PoF' },
+                  { id: 'all_with_asteroids' as const, zh: '全选+小行星', en: 'All+Asteroids' },
+                  { id: 'planets_only' as const, zh: '仅行星', en: 'Planets Only' },
+                ].map((pr) => (
+                  <button
+                    key={pr.id}
+                    type="button"
+                    onClick={() => applyWheelPreset(pr.id)}
+                    className="px-1.5 py-0.5 rounded obs-elevated border obs-border hover:border-[var(--accent-primary)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    {lang === 'zh' ? pr.zh : pr.en}
+                  </button>
+                ))}
+              </div>
+
+              {/* Grouped Element Toggles */}
+              {[
+                {
+                  titleZh: '传统七曜',
+                  titleEn: 'Traditional 7',
+                  ids: ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn'] as BodyId[],
+                },
+                {
+                  titleZh: '三王星',
+                  titleEn: 'Outer Planets',
+                  ids: ['Uranus', 'Neptune', 'Pluto'] as BodyId[],
+                },
+                {
+                  titleZh: '小行星与凯龙',
+                  titleEn: 'Asteroids & Chiron',
+                  ids: ['Chiron', 'Ceres', 'Pallas', 'Juno', 'Vesta'] as BodyId[],
+                },
+                {
+                  titleZh: '虚点与阿拉伯点',
+                  titleEn: 'Points & Lots',
+                  ids: [
+                    snapshot.settings.nodeType === 'true' ? 'TrueNode' : 'MeanNode',
+                    'SouthNode',
+                    'MeanLilith',
+                    'PartOfFortune',
+                    'PartOfSpirit',
+                    'Vertex',
+                    'EastPoint',
+                  ] as BodyId[],
+                },
+              ].map((grp) => (
+                <div key={grp.titleEn} className="space-y-1">
+                  <div className="font-mono-num text-[9.5px] uppercase tracking-wider text-[var(--text-muted)]">
+                    {lang === 'zh' ? grp.titleZh : grp.titleEn}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {grp.ids.map((id) => {
+                      const on = Boolean(visMap[id]);
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => toggleWheelBody(id)}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono-num text-[10px] transition-colors cursor-pointer ${
+                            on
+                              ? 'border-[var(--accent-primary)]/55 bg-[var(--accent-primary)]/15 text-[var(--text-primary)] font-medium'
+                              : 'obs-elevated/40 obs-border text-[var(--text-muted)] opacity-70 hover:opacity-100'
+                          }`}
+                        >
+                          <BodyGlyph id={id} size={11} />
+                          <span>{BODY_LABELS[id][lang]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           <button
             onClick={() => setShowAspects((v) => !v)}
             className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num border cursor-pointer ${
@@ -565,12 +800,8 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
                   const lonB = bodyLonMap.get(asp.bodyB);
                   if (lonA === undefined || lonB === undefined) return null;
 
-                  // Respect traditional mode filtering
-                  if (
-                    snapshot.settings.traditionalMode &&
-                    (['Uranus', 'Neptune', 'Pluto', 'MeanLilith'].includes(asp.bodyA) ||
-                      ['Uranus', 'Neptune', 'Pluto', 'MeanLilith'].includes(asp.bodyB))
-                  ) {
+                  // Only render aspect lines between currently visible wheel elements
+                  if (!visibleIdSet.has(asp.bodyA) || !visibleIdSet.has(asp.bodyB)) {
                     return null;
                   }
 
@@ -655,10 +886,10 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
                 </g>
               )}
 
-            {/* Planets & Sensitive Points with Exact Tick Pointers */}
+            {/* Planets, Asteroids, Virtual Points & Lots with Exact Tick Pointers */}
             <g>
               {displayBodies.map((body) => {
-                const exactLon = body.ecliptic.lon;
+                const exactLon = body.lon;
                 const displayLon = labelAngles.get(body.id) ?? exactLon;
 
                 const tickOuter = polarToSvg(exactLon, originLon, R_SIGN_IN);
@@ -676,12 +907,12 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
                     (a) => a.id === hoveredAspectId && (a.bodyA === body.id || a.bodyB === body.id)
                   );
                 const active = isFocused || isRelatedToHoveredAspect || isRulerOfInspectedHouse;
-                const signMeta = ZODIAC_SIGNS[body.ecliptic.signIndex];
+                const signMeta = ZODIAC_SIGNS[body.signIndex];
                 const color = isRulerOfInspectedHouse
                   ? 'var(--accent-amber)'
                   : active
                     ? 'var(--accent-primary)'
-                    : body.id === 'Sun'
+                    : body.id === 'Sun' || body.id === 'PartOfFortune'
                       ? 'var(--accent-amber)'
                       : 'var(--text-primary)';
 
@@ -752,12 +983,12 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
                       fontFamily="JetBrains Mono, monospace"
                       fill={active ? 'var(--accent-primary)' : 'var(--text-secondary)'}
                     >
-                      {Math.floor(body.ecliptic.signDeg)}°
+                      {Math.floor(body.signDeg)}°
                       {body.retrograde ? 'R' : ''}
                     </text>
 
                     <title>
-                      {`${BODY_LABELS[body.id][lang]} · ${formatDms(body.ecliptic.signDeg)} ${lang === 'zh' ? signMeta.nameZh : signMeta.nameEn} · H${body.house}${body.retrograde ? ' (Rx)' : ''}`}
+                      {`${BODY_LABELS[body.id][lang]} · ${formatDms(body.signDeg)} ${lang === 'zh' ? signMeta.nameZh : signMeta.nameEn} · H${body.house}${body.retrograde ? ' (Rx)' : ''}`}
                     </title>
                   </g>
                 );

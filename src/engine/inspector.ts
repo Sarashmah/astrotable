@@ -163,9 +163,22 @@ export function analyzeBodyOrAngle(snapshot: ChartSnapshot, id: BodyId): BodyIns
     } else if (id === 'Vertex') {
       lon = snapshot.houses.vertex;
       angleLon = lon;
+      house = snapshot.houses.cusps.findIndex((_, i) => {
+        const start = snapshot.houses.cusps[i].lon;
+        const end = snapshot.houses.cusps[(i + 1) % 12].lon;
+        return norm360(lon - start) < norm360(end - start);
+      }) + 1;
     } else if (id === 'EastPoint') {
       lon = snapshot.houses.eastPoint;
       angleLon = lon;
+      house = 1;
+    } else if (id === 'PartOfFortune' || id === 'PartOfSpirit') {
+      const lot = snapshot.dignities.lots.find((l) => l.id === id);
+      if (lot) {
+        lon = lot.lon;
+        angleLon = lon;
+        house = lot.house;
+      }
     }
   }
 

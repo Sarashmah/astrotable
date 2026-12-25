@@ -1,6 +1,6 @@
 import * as Astronomy from 'astronomy-engine';
 import { describe, expect, it } from 'vitest';
-import { computeChartSnapshot, DEFAULT_CHART_SETTINGS } from '../computeChart';
+import { computeChartSnapshot, DEFAULT_CHART_SETTINGS, DEFAULT_VISIBLE_WHEEL_BODIES } from '../computeChart';
 import { computeDignityReport, getFaceBand, getSignFaces, getSignTerms, getTermBand } from '../dignities';
 import { computeHouses } from '../houses';
 import { analyzeAllHouses, analyzeAllSigns, analyzeBodyOrAngle } from '../inspector';
@@ -229,6 +229,24 @@ describe('House Systems, Angles, Aspects & Traditional Dignities', () => {
     expect(realSnap.dignities.almutenScores[realSnap.dignities.almutenFigurisCandidate]).toBe(
       maxAlmutenScore
     );
+
+    // Prenatal New Moon strictly precedes the chart timestamp (< 30 days) with valid 5-fold rulers
+    expect(realSnap.dignities.prenatalNewMoon).not.toBeNull();
+    const pnm = realSnap.dignities.prenatalNewMoon!;
+    expect(pnm.utcDate.getTime()).toBeLessThanOrEqual(new Date('2026-12-20T12:00:00Z').getTime());
+    expect(pnm.daysBeforeChart).toBeGreaterThanOrEqual(0);
+    expect(pnm.daysBeforeChart).toBeLessThan(30.5);
+    expect(pnm.house).toBeGreaterThanOrEqual(1);
+    expect(pnm.house).toBeLessThanOrEqual(12);
+
+    // Part of Fortune is enabled by default on the chart wheel, and all 5 major asteroids are computed
+    expect(DEFAULT_VISIBLE_WHEEL_BODIES.PartOfFortune).toBe(true);
+    for (const astId of ['Chiron', 'Ceres', 'Pallas', 'Juno', 'Vesta'] as const) {
+      const ast = realSnap.bodies.find((b) => b.id === astId);
+      expect(ast).toBeDefined();
+      expect(ast!.category).toBe('asteroid');
+      expect(Number.isFinite(ast!.ecliptic.lon)).toBe(true);
+    }
 
     // 2. Synthetic test for:
     //    - Unaspected dispositor is NOT a one-way reception

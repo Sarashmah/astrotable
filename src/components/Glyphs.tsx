@@ -118,6 +118,40 @@ export const BodyGlyph: React.FC<{ id: BodyId } & GlyphProps> = ({
           <path d="M12 15V21M8.8 18.2H15.2" />
         </svg>
       );
+    case 'Chiron':
+      return (
+        <svg {...common}>
+          <circle cx="11" cy="17" r="3.8" />
+          <path d="M11 13.2V4.5M11 9L16.5 4.8M11 9L16.5 12.5" />
+        </svg>
+      );
+    case 'Ceres':
+      return (
+        <svg {...common}>
+          <path d="M9 5.5A5 5 0 1 1 12 14.5" />
+          <path d="M12 14.5V21M8.8 17.8H15.2" />
+        </svg>
+      );
+    case 'Pallas':
+      return (
+        <svg {...common}>
+          <polygon points="12,3.8 17,9.2 12,14.6 7,9.2" />
+          <path d="M12 14.6V21M8.8 18H15.2" />
+        </svg>
+      );
+    case 'Juno':
+      return (
+        <svg {...common}>
+          <path d="M12 4V21M8.8 17.8H15.2M7.5 8.5H16.5M8.5 5.2L15.5 11.8M15.5 5.2L8.5 11.8" />
+        </svg>
+      );
+    case 'Vesta':
+      return (
+        <svg {...common}>
+          <path d="M6 12L12 19L18 12M6 12H10M14 12H18" />
+          <path d="M12 13.5C10.3 11.4 10.6 8.5 12 5.5C13.4 8.5 13.7 11.4 12 13.5Z" />
+        </svg>
+      );
     case 'TrueNode':
     case 'MeanNode':
       return (

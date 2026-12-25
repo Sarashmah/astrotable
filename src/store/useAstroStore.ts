@@ -7,7 +7,7 @@ import {
   GeoLocation,
   SavedProfile,
 } from '../engine/types';
-import { DEFAULT_CHART_SETTINGS } from '../engine/computeChart';
+import { DEFAULT_CHART_SETTINGS, DEFAULT_VISIBLE_WHEEL_BODIES } from '../engine/computeChart';
 import { DEFAULT_ASPECT_ORBS, DEFAULT_ENABLED_ASPECTS } from '../engine/aspects';
 import { CURATED_CITIES } from '../data/cities';
 import { LabelMode, Language } from '../i18n/translations';
@@ -336,6 +336,10 @@ export const useAstroStore = create<AstroState>()(
             enabledAspects: {
               ...DEFAULT_ENABLED_ASPECTS,
               ...(p.settings?.enabledAspects || {}),
+            },
+            visibleWheelBodies: {
+              ...DEFAULT_VISIBLE_WHEEL_BODIES,
+              ...(p.settings?.visibleWheelBodies || {}),
             },
           },
         };

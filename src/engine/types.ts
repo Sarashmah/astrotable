@@ -9,10 +9,13 @@ export type TraditionalPlanet =
 
 export type OuterPlanet = 'Uranus' | 'Neptune' | 'Pluto';
 
+export type AsteroidId = 'Chiron' | 'Ceres' | 'Pallas' | 'Juno' | 'Vesta';
+
 export type MajorPlanet = TraditionalPlanet | OuterPlanet;
 
 export type BodyId =
   | MajorPlanet
+  | AsteroidId
   | 'Earth'
   | 'TrueNode'
   | 'MeanNode'
@@ -124,6 +127,8 @@ export interface ChartSettings {
   showEphemerisSource: boolean; // Show ephemeris attribution badge on UI & PDF exports
   fixedStarOrbDeg: number; // Default 1.5° (1°30') conjunction orb for major fixed stars
   showFixedStarsOnWheel: boolean; // Highlight conjoined fixed stars on chart wheel rim
+  /** Per-element visibility toggle on the Chart Wheel (PartOfFortune defaults to true) */
+  visibleWheelBodies?: Partial<Record<BodyId, boolean>>;
 }
 
 export interface EphemerisSourceInfo {
@@ -169,7 +174,7 @@ export interface HorizontalCoord {
 
 export interface BodyPosition {
   id: BodyId;
-  category: 'luminary' | 'personal' | 'social' | 'outer' | 'node' | 'point' | 'angle' | 'lot';
+  category: 'luminary' | 'personal' | 'social' | 'outer' | 'asteroid' | 'node' | 'point' | 'angle' | 'lot';
   /** Reference Tropical Geocentric True-of-Date position (baseline for comparison) */
   baseline: EclipticCoord;
   /** Active transformed position (respects ZodiacSystem + ObserverCenter + EclipticEpoch) */
@@ -372,6 +377,24 @@ export interface ArabicLot {
   formulaLabel: string;
 }
 
+export interface PrenatalNewMoonInfo {
+  utcDate: Date;
+  lon: number;
+  signIndex: number;
+  signDeg: number;
+  house: number;
+  daysBeforeChart: number;
+  rulers: {
+    domicile: TraditionalPlanet;
+    exaltation: TraditionalPlanet | null;
+    triplicity: [TraditionalPlanet, TraditionalPlanet, TraditionalPlanet];
+    term: TraditionalPlanet;
+    termRange: [number, number];
+    face: TraditionalPlanet;
+    faceRange: [number, number];
+  };
+}
+
 export interface DignityReport {
   isDayChart: boolean;
   sectLight: 'Sun' | 'Moon';
@@ -379,6 +402,8 @@ export interface DignityReport {
   almutenScores: Record<TraditionalPlanet, number>;
   prenatalSyzygyLon: number;
   prenatalSyzygyType: 'new' | 'full';
+  /** Most recent New Moon strictly prior to the chart timestamp */
+  prenatalNewMoon: PrenatalNewMoonInfo | null;
   planets: PlanetDignity[];
   mutualReceptions: MutualReceptionPair[];
   lots: ArabicLot[];

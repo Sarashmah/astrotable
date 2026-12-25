@@ -10,6 +10,7 @@ import {
   HouseCusp,
   MutualReceptionPair,
   PlanetDignity,
+  PrenatalNewMoonInfo,
   SolarCondition,
   TraditionalPlanet,
   ZodiacSystem,
@@ -260,6 +261,76 @@ function computePrenatalSyzygy(
     // Fallback below
   }
   return { lon: 0, type: 'new' };
+}
+
+/** Return the 5-fold essential dignity rulers (Domicile, Exaltation, Dorothean Triplicity, Egyptian Term, Chaldean Face) for any ecliptic longitude */
+export function getDegreeEssentialRulers(lon: number): PrenatalNewMoonInfo['rulers'] {
+  const signIndex = getSignIndex(lon);
+  const signDeg = getSignDegree(lon);
+  const signMeta = ZODIAC_SIGNS[signIndex];
+  const termBand = getTermBand(signIndex, signDeg);
+  const faceBand = getFaceBand(signIndex, signDeg);
+  return {
+    domicile: signMeta.traditionalRuler,
+    exaltation: signMeta.exaltation,
+    triplicity: DOROTHEAN_TRIPLICITY[signMeta.element],
+    term: termBand.ruler,
+    termRange: [termBand.startDeg, termBand.endDeg],
+    face: faceBand.ruler,
+    faceRange: [faceBand.startDeg, faceBand.endDeg],
+  };
+}
+
+/**
+ * Find the most recent New Moon strictly prior to `utcDate` (出生前最后一次新月)
+ * and compute its exact active-zodiac longitude, house, and 5-fold essential dignity rulers.
+ */
+function computePrenatalNewMoon(
+  utcDate: Date,
+  cusps: HouseCusp[],
+  zodiacSystem: ZodiacSystem,
+  ayanamsaDeg: number,
+  northNodeLon: number,
+  eclipticEpoch: EclipticEpoch
+): PrenatalNewMoonInfo | null {
+  try {
+    const tNow = utcDate.getTime();
+    // Synodic month is ~29.53 days; search from 33 days prior with 36-day span
+    const searchStart = new Date(tNow - 33 * MS_PER_DAY);
+    let nm = Astronomy.SearchMoonPhase(0, searchStart, 36);
+    // If there was another New Moon still before tNow (e.g. searchStart was 33d ago and NM happened at -31d and -1.5d), advance!
+    if (nm && nm.date.getTime() <= tNow) {
+      const nextTry = Astronomy.SearchMoonPhase(0, new Date(nm.date.getTime() + 10 * MS_PER_DAY), 32);
+      if (nextTry && nextTry.date.getTime() <= tNow) {
+        nm = nextTry;
+      }
+    }
+    if (!nm || nm.date.getTime() > tNow) {
+      return null;
+    }
+
+    const vec = Astronomy.GeoVector(Astronomy.Body.Sun, nm, true);
+    const rot =
+      eclipticEpoch === 'j2000'
+        ? Astronomy.Rotation_EQJ_ECL()
+        : Astronomy.Rotation_EQJ_ECT(nm);
+    let lon = norm360(Astronomy.SphereFromVector(Astronomy.RotateVector(rot, vec)).lon);
+    if (eclipticEpoch === 'meanOfDate') {
+      lon = norm360(lon - Astronomy.e_tilt(nm).dpsi / 3600.0);
+    }
+    const activeLon = transformLongitudeToZodiac(lon, zodiacSystem, ayanamsaDeg, northNodeLon);
+    return {
+      utcDate: nm.date,
+      lon: activeLon,
+      signIndex: getSignIndex(activeLon),
+      signDeg: getSignDegree(activeLon),
+      house: findHouseForLongitude(activeLon, cusps),
+      daysBeforeChart: (tNow - nm.date.getTime()) / MS_PER_DAY,
+      rulers: getDegreeEssentialRulers(activeLon),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Add essential dignity scores of all 7 planets at a given degree (for Ibn Ezra Almuten Figuris) */
@@ -572,6 +643,15 @@ export function computeDignityReport(
     eclipticEpoch
   );
 
+  const prenatalNewMoon = computePrenatalNewMoon(
+    utcDate,
+    cusps,
+    zodiacSystem,
+    ayanamsaDeg,
+    northNodeLon,
+    eclipticEpoch
+  );
+
   const almutenScores: Record<TraditionalPlanet, number> = {
     Sun: 0,
     Moon: 0,
@@ -604,6 +684,7 @@ export function computeDignityReport(
     almutenScores,
     prenatalSyzygyLon: syzygy.lon,
     prenatalSyzygyType: syzygy.type,
+    prenatalNewMoon,
     planets: planetReports,
     mutualReceptions,
     lots,
