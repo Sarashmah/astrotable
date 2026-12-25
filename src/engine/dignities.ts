@@ -30,7 +30,7 @@ export const TRADITIONAL_PLANETS: readonly TraditionalPlanet[] = [
 ];
 
 /** Dorothean Triplicity Rulers: [Day Ruler, Night Ruler, Participating Ruler] */
-const DOROTHEAN_TRIPLICITY: Record<ElementType, [TraditionalPlanet, TraditionalPlanet, TraditionalPlanet]> = {
+export const DOROTHEAN_TRIPLICITY: Record<ElementType, [TraditionalPlanet, TraditionalPlanet, TraditionalPlanet]> = {
   fire: ['Sun', 'Jupiter', 'Saturn'],
   earth: ['Venus', 'Moon', 'Mars'],
   air: ['Saturn', 'Mercury', 'Jupiter'],
@@ -38,7 +38,7 @@ const DOROTHEAN_TRIPLICITY: Record<ElementType, [TraditionalPlanet, TraditionalP
 };
 
 /** Egyptian Terms (Bounds): [planet, upperDegreeBound (exclusive)] per sign 0..11 */
-const EGYPTIAN_TERMS: readonly Array<readonly [TraditionalPlanet, number]>[] = [
+export const EGYPTIAN_TERMS: readonly Array<readonly [TraditionalPlanet, number]>[] = [
   // Aries
   [['Jupiter', 6], ['Venus', 12], ['Mercury', 20], ['Mars', 25], ['Saturn', 30]],
   // Taurus
@@ -65,20 +65,63 @@ const EGYPTIAN_TERMS: readonly Array<readonly [TraditionalPlanet, number]>[] = [
   [['Venus', 12], ['Jupiter', 16], ['Mercury', 19], ['Mars', 28], ['Saturn', 30]],
 ];
 
+export interface TermBand {
+  ruler: TraditionalPlanet;
+  startDeg: number;
+  endDeg: number;
+}
+
+export interface FaceBand {
+  ruler: TraditionalPlanet;
+  decanIndex: 1 | 2 | 3;
+  startDeg: number;
+  endDeg: number;
+}
+
+/** Return all 5 Egyptian Term (Bound) intervals for a given sign (0..11) */
+export function getSignTerms(signIndex: number): TermBand[] {
+  const terms = EGYPTIAN_TERMS[((signIndex % 12) + 12) % 12];
+  let prev = 0;
+  return terms.map(([ruler, upper]) => {
+    const band: TermBand = { ruler, startDeg: prev, endDeg: upper };
+    prev = upper;
+    return band;
+  });
+}
+
+/** Return the exact Egyptian Term band containing signDeg (0..30) */
+export function getTermBand(signIndex: number, signDeg: number): TermBand {
+  const bands = getSignTerms(signIndex);
+  for (const band of bands) {
+    if (signDeg < band.endDeg) return band;
+  }
+  return bands[bands.length - 1];
+}
+
+/** Return all 3 Chaldean Face (Decan) intervals (0-10°, 10-20°, 20-30°) for a given sign (0..11) */
+export function getSignFaces(signIndex: number): FaceBand[] {
+  const idx = ((signIndex % 12) + 12) % 12;
+  return ([0, 1, 2] as const).map((d) => ({
+    ruler: CHALDEAN_ORDER[(2 + idx * 3 + d) % 7],
+    decanIndex: (d + 1) as 1 | 2 | 3,
+    startDeg: d * 10,
+    endDeg: (d + 1) * 10,
+  }));
+}
+
+/** Return the exact Chaldean Face (Decan) band containing signDeg (0..30) */
+export function getFaceBand(signIndex: number, signDeg: number): FaceBand {
+  const decanIdx = Math.min(2, Math.max(0, Math.floor(signDeg / 10)));
+  return getSignFaces(signIndex)[decanIdx];
+}
+
 /** Chaldean Faces (Decans): Aries 0-10° starts with Mars (index 2 in Chaldean order) */
 export function getFaceRuler(signIndex: number, signDeg: number): TraditionalPlanet {
-  const decanInSign = Math.min(2, Math.floor(signDeg / 10));
-  const totalDecan = signIndex * 3 + decanInSign;
-  // Mars is index 2 in CHALDEAN_ORDER: ['Saturn','Jupiter','Mars','Sun','Venus','Mercury','Moon']
-  return CHALDEAN_ORDER[(2 + totalDecan) % 7];
+  return getFaceBand(signIndex, signDeg).ruler;
 }
 
 export function getTermRuler(signIndex: number, signDeg: number): TraditionalPlanet {
-  const terms = EGYPTIAN_TERMS[signIndex];
-  for (const [planet, upper] of terms) {
-    if (signDeg < upper) return planet;
-  }
-  return terms[terms.length - 1][0];
+  return getTermBand(signIndex, signDeg).ruler;
 }
 
 function getSolarCondition(planet: TraditionalPlanet, sunLon: number, planetLon: number): {
@@ -289,14 +332,17 @@ export function computeDignityReport(
     const domicileRuler = signMeta.traditionalRuler;
     const exaltationRuler = signMeta.exaltation;
     const triplicityRulers = DOROTHEAN_TRIPLICITY[signMeta.element];
-    const termRuler = getTermRuler(signIndex, signDeg);
-    const faceRuler = getFaceRuler(signIndex, signDeg);
+    const termBand = getTermBand(signIndex, signDeg);
+    const faceBand = getFaceBand(signIndex, signDeg);
+    const termRuler = termBand.ruler;
+    const faceRuler = faceBand.ruler;
 
     const domicile = domicileRuler === planet;
     const exaltation = exaltationRuler === planet;
     // Active Sect Triplicity ruler gets +3 (matches classical Lilly/Al-Biruni & 5-Rulers display!)
     const activeTrip = isDayChart ? triplicityRulers[0] : triplicityRulers[1];
     const triplicity = activeTrip === planet;
+    const triplicityParticipating = triplicityRulers[2] === planet;
     const term = termRuler === planet;
     const face = faceRuler === planet;
     const detriment = signMeta.detriment === planet;
@@ -353,6 +399,7 @@ export function computeDignityReport(
       domicile,
       exaltation,
       triplicity,
+      triplicityParticipating,
       term,
       face,
       detriment,
@@ -364,7 +411,10 @@ export function computeDignityReport(
         exaltation: exaltationRuler,
         triplicity: triplicityRulers,
         term: termRuler,
+        termRange: [termBand.startDeg, termBand.endDeg],
         face: faceRuler,
+        faceRange: [faceBand.startDeg, faceBand.endDeg],
+        faceDecan: faceBand.decanIndex,
       },
       solarCondition,
       elongationFromSun,

@@ -2,7 +2,7 @@ import React from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import { AspectRecord, ChartSnapshot, TraditionalPlanet } from '../engine/types';
 import { analyzeAllSigns, analyzeBodyOrAngle, analyzeHouse } from '../engine/inspector';
-import { formatDms, formatHms } from '../engine/math';
+import { formatDms, formatHms, pad2 } from '../engine/math';
 import { ZODIAC_SIGNS } from '../engine/zodiac';
 import {
   ASPECT_LABELS,
@@ -201,6 +201,44 @@ export const ChartInspectorCard: React.FC<ChartInspectorCardProps> = ({
                         <BodyGlyph id={rec.host} size={10} />
                       </button>
                     ))}
+                  </div>
+                )}
+
+                {dignity && (
+                  <div className="w-full flex flex-wrap items-center gap-1.5 px-2 py-1 rounded obs-elevated/55 border obs-border font-mono-num text-[10px] text-[var(--text-secondary)]">
+                    <span className="inline-flex items-center gap-0.5">
+                      <span className="text-[var(--text-muted)]">{lang === 'zh' ? '三分(昼/夜/协):' : 'Trip(D/N/P):'}</span>
+                      {dignity.rulers.triplicity.map((tr, idx) => (
+                        <span
+                          key={`${tr}-${idx}`}
+                          className={`inline-flex items-center ${
+                            (snapshot.dignities.isDayChart && idx === 0) ||
+                            (!snapshot.dignities.isDayChart && idx === 1)
+                              ? 'text-teal-400 font-semibold'
+                              : 'opacity-75'
+                          }`}
+                        >
+                          <BodyGlyph id={tr} size={10} />
+                          {idx < 2 ? '/' : ''}
+                        </span>
+                      ))}
+                    </span>
+                    <span className="text-[var(--text-muted)]">·</span>
+                    <span className={`inline-flex items-center gap-0.5 ${dignity.term ? 'text-indigo-400 font-semibold' : ''}`}>
+                      <span className="text-[var(--text-muted)]">{lang === 'zh' ? '界:' : 'Term:'}</span>
+                      <BodyGlyph id={dignity.rulers.term} size={10} />
+                      <span>
+                        {pad2(dignity.rulers.termRange[0])}–{pad2(dignity.rulers.termRange[1])}°
+                      </span>
+                    </span>
+                    <span className="text-[var(--text-muted)]">·</span>
+                    <span className={`inline-flex items-center gap-0.5 ${dignity.face ? 'text-amber-400 font-semibold' : ''}`}>
+                      <span className="text-[var(--text-muted)]">{lang === 'zh' ? '面:' : 'Face:'}</span>
+                      <BodyGlyph id={dignity.rulers.face} size={10} />
+                      <span>
+                        {pad2(dignity.rulers.faceRange[0])}–{pad2(dignity.rulers.faceRange[1])}°
+                      </span>
+                    </span>
                   </div>
                 )}
               </div>

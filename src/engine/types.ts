@@ -326,6 +326,8 @@ export interface PlanetDignity {
   domicile: boolean;
   exaltation: boolean;
   triplicity: boolean;
+  /** True if planet is the 3rd Dorothean Participating triplicity ruler of its sign */
+  triplicityParticipating: boolean;
   term: boolean;
   face: boolean;
   detriment: boolean;
@@ -337,7 +339,10 @@ export interface PlanetDignity {
     exaltation: TraditionalPlanet | null;
     triplicity: [TraditionalPlanet, TraditionalPlanet, TraditionalPlanet];
     term: TraditionalPlanet;
+    termRange: [number, number];
     face: TraditionalPlanet;
+    faceRange: [number, number];
+    faceDecan: 1 | 2 | 3;
   };
   solarCondition: SolarCondition;
   elongationFromSun: number;

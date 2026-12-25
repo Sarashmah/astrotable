@@ -1,7 +1,7 @@
 import * as Astronomy from 'astronomy-engine';
 import { describe, expect, it } from 'vitest';
 import { computeChartSnapshot, DEFAULT_CHART_SETTINGS } from '../computeChart';
-import { computeDignityReport } from '../dignities';
+import { computeDignityReport, getFaceBand, getSignFaces, getSignTerms, getTermBand } from '../dignities';
 import { computeHouses } from '../houses';
 import { analyzeAllHouses, analyzeAllSigns, analyzeBodyOrAngle } from '../inspector';
 import { angularSeparation, eclipticToEquatorial, norm360 } from '../math';
@@ -102,7 +102,31 @@ describe('House Systems, Angles, Aspects & Traditional Dignities', () => {
     expect(sunDig.domicile).toBe(true);
     expect(sunDig.triplicity).toBe(true); // Sun is Day ruler of Fire triplicity
     expect(sunDig.essentialScore).toBeGreaterThanOrEqual(8);
+    expect(sunDig.rulers.termRange[0]).toBeLessThanOrEqual(sunDig.signDeg);
+    expect(sunDig.signDeg).toBeLessThan(sunDig.rulers.termRange[1]);
+    expect(sunDig.rulers.faceRange[0]).toBeLessThanOrEqual(sunDig.signDeg);
+    expect(sunDig.signDeg).toBeLessThan(sunDig.rulers.faceRange[1]);
     expect(leoSun.dignities.lots).toHaveLength(5);
+
+    // Verify Egyptian Terms & Chaldean Faces table helpers cover 0..30° contiguously for all 12 signs
+    for (let s = 0; s < 12; s++) {
+      const terms = getSignTerms(s);
+      expect(terms).toHaveLength(5);
+      expect(terms[0].startDeg).toBe(0);
+      expect(terms[4].endDeg).toBe(30);
+      for (let i = 1; i < terms.length; i++) {
+        expect(terms[i].startDeg).toBe(terms[i - 1].endDeg);
+      }
+      const faces = getSignFaces(s);
+      expect(faces).toHaveLength(3);
+      expect(faces[0].startDeg).toBe(0);
+      expect(faces[2].endDeg).toBe(30);
+    }
+    // Aries 0-10° Face is Mars; Pisces 20-30° Face is also Mars (36 faces = 5*7 + 1)
+    expect(getFaceBand(0, 5).ruler).toBe('Mars');
+    expect(getFaceBand(11, 25).ruler).toBe('Mars');
+    // Virgo 7-17° Egyptian Term is Venus
+    expect(getTermBand(5, 10)).toEqual({ ruler: 'Venus', startDeg: 7, endDeg: 17 });
 
     // 2026-10-10 12:00 UTC: Sun in Libra -> Fall (-4)
     const libraSun = computeChartSnapshot(new Date('2026-10-10T12:00:00Z'), GREENWICH, DEFAULT_CHART_SETTINGS);

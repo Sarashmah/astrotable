@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { BookOpen, Table2 } from 'lucide-react';
 import { ChartSnapshot, DignityKind, SolarCondition, TraditionalPlanet } from '../engine/types';
-import { formatDms } from '../engine/math';
+import { formatDms, pad2 } from '../engine/math';
 import { ZODIAC_SIGNS } from '../engine/zodiac';
 import {
   ASPECT_LABELS,
@@ -11,6 +12,7 @@ import {
 } from '../i18n/translations';
 import { useAstroStore } from '../store/useAstroStore';
 import { AspectGlyph, BodyGlyph, ELEMENT_COLOR_VAR, SignGlyph } from './Glyphs';
+import { ClassicalReferenceSheet } from './ClassicalReferenceSheet';
 
 interface DignitiesTableProps {
   snapshot: ChartSnapshot;
@@ -50,6 +52,7 @@ function formatDignityKinds(kinds: DignityKind[], lang: 'zh' | 'en'): string {
 
 export const DignitiesTable: React.FC<DignitiesTableProps> = ({ snapshot }) => {
   const { lang, hoveredBody, selectedBody, setHoveredBody, setSelectedBody } = useAstroStore();
+  const [viewMode, setViewMode] = useState<'analysis' | 'reference'>('analysis');
   const t = UI_TEXT[lang];
   const { dignities } = snapshot;
   const activeFocus = hoveredBody ?? selectedBody;
@@ -120,54 +123,104 @@ export const DignitiesTable: React.FC<DignitiesTableProps> = ({ snapshot }) => {
           </span>
         </div>
 
-        <span className="text-[11px] text-[var(--text-muted)] font-mono-num">
-          {lang === 'zh'
-            ? `产前${dignities.prenatalSyzygyType === 'new' ? '朔' : '望'}: ${syzSign.nameZh.slice(0, 2)} ${formatDms(dignities.prenatalSyzygyLon % 30, false, false)}`
-            : `SAN (${dignities.prenatalSyzygyType === 'new' ? 'New' : 'Full'}): ${syzSign.abbr} ${formatDms(dignities.prenatalSyzygyLon % 30, false, false)}`}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-[var(--text-muted)] font-mono-num">
+            {lang === 'zh'
+              ? `产前${dignities.prenatalSyzygyType === 'new' ? '朔' : '望'}: ${syzSign.nameZh.slice(0, 2)} ${formatDms(dignities.prenatalSyzygyLon % 30, false, false)}`
+              : `SAN (${dignities.prenatalSyzygyType === 'new' ? 'New' : 'Full'}): ${syzSign.abbr} ${formatDms(dignities.prenatalSyzygyLon % 30, false, false)}`}
+          </span>
+
+          {/* Mode Toggle: Live Dignity Analysis vs Classical Knowledge Quick-Reference Sheet */}
+          <div className="inline-flex rounded border obs-border obs-panel p-0.5 text-[10.5px]">
+            <button
+              type="button"
+              onClick={() => setViewMode('analysis')}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                viewMode === 'analysis'
+                  ? 'bg-[var(--accent-primary)]/20 text-[var(--accent-primary)] font-medium'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Table2 className="w-3 h-3" />
+              <span>{lang === 'zh' ? '尊贵分析' : 'Analysis'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('reference')}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                viewMode === 'reference'
+                  ? 'bg-amber-500/20 text-amber-400 font-medium'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <BookOpen className="w-3 h-3" />
+              <span>{lang === 'zh' ? '古典速查表' : 'Reference'}</span>
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* Classical 7 Planets Dignity Matrix */}
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-xs whitespace-nowrap">
-          <thead className="obs-elevated border-b obs-border-strong text-[11px] text-[var(--text-secondary)]">
-            <tr>
-              <th className="text-left px-2.5 py-1.5 font-medium">{lang === 'zh' ? '传统七曜' : 'Planet'}</th>
-              <th className="text-left px-2 py-1.5 font-medium">{lang === 'zh' ? '位置' : 'Position'}</th>
-              <th className="text-left px-2 py-1.5 font-medium">{lang === 'zh' ? '先天尊贵' : 'Essential'}</th>
-              <th className="text-right px-2 py-1.5 font-medium">{t.score}</th>
-              <th className="text-left px-2 py-1.5 font-medium">
-                {lang === 'zh' ? '五重主星' : '5 Rulers'}
-              </th>
-              <th className="text-left px-2 py-1.5 font-medium">{t.solarCond}</th>
-              <th className="text-left px-2 py-1.5 font-medium">
-                {lang === 'zh' ? '区间/东出' : 'Sect/Phase'}
-              </th>
-              <th className="text-left px-2 py-1.5 font-medium">
-                {lang === 'zh' ? '受接纳 / 互容' : 'Reception / Mutual'}
-              </th>
-            </tr>
-          </thead>
+      {viewMode === 'reference' ? (
+        <ClassicalReferenceSheet snapshot={snapshot} />
+      ) : (
+        <>
+          {/* Classical 7 Planets Dignity Matrix */}
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-xs whitespace-nowrap">
+              <thead className="obs-elevated border-b obs-border-strong text-[11px] text-[var(--text-secondary)]">
+                <tr>
+                  <th className="text-left px-2.5 py-1.5 font-medium">{lang === 'zh' ? '传统七曜' : 'Planet'}</th>
+                  <th className="text-left px-2 py-1.5 font-medium">{lang === 'zh' ? '位置' : 'Position'}</th>
+                  <th className="text-left px-2 py-1.5 font-medium">{lang === 'zh' ? '先天尊贵' : 'Essential'}</th>
+                  <th className="text-right px-2 py-1.5 font-medium">{t.score}</th>
+                  <th className="text-left px-2 py-1.5 font-medium">
+                    {lang === 'zh' ? '庙 · 旺' : 'Dom · Ex'}
+                  </th>
+                  <th className="text-left px-2 py-1.5 font-medium">
+                    {lang === 'zh' ? '三分 (昼/夜/协)' : 'Triplicity (D/N/P)'}
+                  </th>
+                  <th className="text-left px-2 py-1.5 font-medium">
+                    {lang === 'zh' ? '界 · 面 (度数区间)' : 'Term & Face Ranges'}
+                  </th>
+                  <th className="text-left px-2 py-1.5 font-medium">{t.solarCond}</th>
+                  <th className="text-left px-2 py-1.5 font-medium">
+                    {lang === 'zh' ? '区间/东出' : 'Sect/Phase'}
+                  </th>
+                  <th className="text-left px-2 py-1.5 font-medium">
+                    {lang === 'zh' ? '受接纳 / 互容' : 'Reception / Mutual'}
+                  </th>
+                </tr>
+              </thead>
 
-          <tbody className="divide-y divide-[var(--border-hairline)]">
-            {dignities.planets.map((p) => {
-              const sign = ZODIAC_SIGNS[p.signIndex];
-              const isFocused = activeFocus === p.planet;
-              const tags: Array<{ label: string; cls: string }> = [];
-              if (p.domicile) tags.push({ label: `${t.domicile} +5`, cls: 'bg-emerald-500/18 text-emerald-400 border-emerald-500/40' });
-              if (p.exaltation) tags.push({ label: `${t.exaltation} +4`, cls: 'bg-sky-500/18 text-sky-400 border-sky-500/40' });
-              if (p.triplicity) tags.push({ label: `${t.triplicity} +3`, cls: 'bg-teal-500/14 text-teal-400 border-teal-500/35' });
-              if (p.term) tags.push({ label: `${t.term} +2`, cls: 'bg-indigo-500/14 text-indigo-400 border-indigo-500/35' });
-              if (p.face) tags.push({ label: `${t.face} +1`, cls: 'bg-slate-500/15 text-[var(--text-secondary)] obs-border' });
-              if (p.detriment) tags.push({ label: `${t.detriment} -5`, cls: 'bg-red-500/18 text-red-400 border-red-500/40' });
-              if (p.fall) tags.push({ label: `${t.fall} -4`, cls: 'bg-orange-500/18 text-orange-400 border-orange-500/40' });
-              if (p.peregrine && !p.detriment && !p.fall) {
-                tags.push({ label: t.peregrine, cls: 'obs-elevated text-[var(--text-muted)] obs-border' });
-              }
+              <tbody className="divide-y divide-[var(--border-hairline)]">
+                {dignities.planets.map((p) => {
+                  const sign = ZODIAC_SIGNS[p.signIndex];
+                  const isFocused = activeFocus === p.planet;
+                  const tags: Array<{ label: string; cls: string; title?: string }> = [];
+                  if (p.domicile) tags.push({ label: `${t.domicile} +5`, cls: 'bg-emerald-500/18 text-emerald-400 border-emerald-500/40' });
+                  if (p.exaltation) tags.push({ label: `${t.exaltation} +4`, cls: 'bg-sky-500/18 text-sky-400 border-sky-500/40' });
+                  if (p.triplicity) tags.push({ label: `${t.triplicity} +3`, cls: 'bg-teal-500/14 text-teal-400 border-teal-500/35' });
+                  if (p.triplicityParticipating && !p.triplicity) {
+                    tags.push({
+                      label: lang === 'zh' ? '三分协管' : 'Trip(P)',
+                      cls: 'bg-teal-500/8 text-teal-400/80 border-teal-500/25 border-dashed',
+                      title:
+                        lang === 'zh'
+                          ? '多罗修斯三分协管主星（Participating），辅助支持，不计入主区间 +3 分'
+                          : 'Dorothean Participating Triplicity ruler (supportive, +0 in strict sect scoring)',
+                    });
+                  }
+                  if (p.term) tags.push({ label: `${t.term} +2`, cls: 'bg-indigo-500/14 text-indigo-400 border-indigo-500/35' });
+                  if (p.face) tags.push({ label: `${t.face} +1`, cls: 'bg-slate-500/15 text-[var(--text-secondary)] obs-border' });
+                  if (p.detriment) tags.push({ label: `${t.detriment} -5`, cls: 'bg-red-500/18 text-red-400 border-red-500/40' });
+                  if (p.fall) tags.push({ label: `${t.fall} -4`, cls: 'bg-orange-500/18 text-orange-400 border-orange-500/40' });
+                  if (p.peregrine && !p.detriment && !p.fall) {
+                    tags.push({ label: t.peregrine, cls: 'obs-elevated text-[var(--text-muted)] obs-border' });
+                  }
 
-              const activeTripRuler = dignities.isDayChart
-                ? p.rulers.triplicity[0]
-                : p.rulers.triplicity[1];
+                  const [tripDay, tripNight, tripPart] = p.rulers.triplicity;
+                  const [termStart, termEnd] = p.rulers.termRange;
+                  const [faceStart, faceEnd] = p.rulers.faceRange;
 
               return (
                 <tr
@@ -224,6 +277,7 @@ export const DignitiesTable: React.FC<DignitiesTableProps> = ({ snapshot }) => {
                       {tags.map((tg) => (
                         <span
                           key={tg.label}
+                          title={tg.title}
                           className={`font-mono-num text-[10px] px-1.5 py-0.2 rounded border ${tg.cls}`}
                         >
                           {tg.label}
@@ -247,18 +301,26 @@ export const DignitiesTable: React.FC<DignitiesTableProps> = ({ snapshot }) => {
                     </span>
                   </td>
 
-                  {/* 5-Fold Dispositors */}
+                  {/* Domicile & Exaltation Rulers */}
                   <td className="px-2 py-2">
                     <div className="flex items-center gap-0.5 font-mono-num text-[10px]">
                       <span
                         title={`${lang === 'zh' ? '庙主' : 'Domicile'}: ${BODY_LABELS[p.rulers.domicile][lang]}`}
-                        className="inline-flex items-center px-0.5 rounded obs-elevated border obs-border"
+                        className={`inline-flex items-center px-1 py-0.5 rounded border ${
+                          p.domicile
+                            ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                            : 'obs-elevated obs-border'
+                        }`}
                       >
                         <BodyGlyph id={p.rulers.domicile} size={11} />
                       </span>
                       <span
                         title={`${lang === 'zh' ? '旺主' : 'Exaltation'}: ${p.rulers.exaltation ? BODY_LABELS[p.rulers.exaltation][lang] : '—'}`}
-                        className="inline-flex items-center px-0.5 rounded obs-elevated border obs-border"
+                        className={`inline-flex items-center px-1 py-0.5 rounded border ${
+                          p.exaltation
+                            ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+                            : 'obs-elevated obs-border'
+                        }`}
                       >
                         {p.rulers.exaltation ? (
                           <BodyGlyph id={p.rulers.exaltation} size={11} />
@@ -266,23 +328,76 @@ export const DignitiesTable: React.FC<DignitiesTableProps> = ({ snapshot }) => {
                           <span className="text-[var(--text-muted)] px-0.5">·</span>
                         )}
                       </span>
+                    </div>
+                  </td>
+
+                  {/* Triplicity (Day / Night / Participating) */}
+                  <td className="px-2 py-2">
+                    <div className="flex items-center gap-0.5 font-mono-num text-[10px]">
+                      {[
+                        { ruler: tripDay, roleZh: '昼', roleEn: 'D', active: dignities.isDayChart },
+                        { ruler: tripNight, roleZh: '夜', roleEn: 'N', active: !dignities.isDayChart },
+                        { ruler: tripPart, roleZh: '协', roleEn: 'P', active: false },
+                      ].map((tr) => {
+                        const isSelf = tr.ruler === p.planet;
+                        return (
+                          <span
+                            key={tr.roleEn}
+                            title={`${lang === 'zh' ? `三分${tr.roleZh}主` : `Triplicity (${tr.roleEn})`}: ${BODY_LABELS[tr.ruler][lang]}${tr.active ? (lang === 'zh' ? '（当前区间生效）' : ' (active sect)') : ''}`}
+                            className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${
+                              tr.active && isSelf
+                                ? 'border-teal-400 bg-teal-500/20 text-teal-300 font-semibold'
+                                : tr.active
+                                  ? 'border-teal-500/45 bg-teal-500/10 text-[var(--text-primary)]'
+                                  : isSelf
+                                    ? 'border-teal-500/35 border-dashed text-teal-400/90'
+                                    : 'obs-elevated/60 obs-border text-[var(--text-muted)]'
+                            }`}
+                          >
+                            <BodyGlyph id={tr.ruler} size={10} />
+                            <span className="text-[8.5px] opacity-75">
+                              {lang === 'zh' ? tr.roleZh : tr.roleEn}
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </td>
+
+                  {/* Term & Face with Exact Degree Intervals */}
+                  <td className="px-2 py-2">
+                    <div className="flex items-center gap-1 font-mono-num text-[10px]">
                       <span
-                        title={`${lang === 'zh' ? '三分主星（昼/夜/共管）' : 'Dorothean Triplicity (Day/Night/Part)'}: ${p.rulers.triplicity.map((r) => BODY_LABELS[r][lang]).join(' / ')}`}
-                        className="inline-flex items-center px-0.5 rounded obs-elevated border obs-border"
+                        title={`${lang === 'zh' ? '埃及界主' : 'Egyptian Term'}: ${BODY_LABELS[p.rulers.term][lang]} (${pad2(termStart)}°–${pad2(termEnd)}° ${lang === 'zh' ? sign.nameZh : sign.nameEn})`}
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border ${
+                          p.term
+                            ? 'border-indigo-400 bg-indigo-500/20 text-indigo-300 font-semibold'
+                            : 'obs-elevated/70 obs-border text-[var(--text-secondary)]'
+                        }`}
                       >
-                        <BodyGlyph id={activeTripRuler} size={11} />
+                        <span className="text-[9px] text-[var(--text-muted)]">
+                          {lang === 'zh' ? '界' : 'T'}
+                        </span>
+                        <BodyGlyph id={p.rulers.term} size={10} />
+                        <span>
+                          {pad2(termStart)}–{pad2(termEnd)}°
+                        </span>
                       </span>
                       <span
-                        title={`${lang === 'zh' ? '埃及界主' : 'Egyptian Term'}: ${BODY_LABELS[p.rulers.term][lang]}`}
-                        className="inline-flex items-center px-0.5 rounded obs-elevated border obs-border"
+                        title={`${lang === 'zh' ? `迦勒底第${p.rulers.faceDecan}面/十度主` : `Chaldean Face Decan ${p.rulers.faceDecan}`}: ${BODY_LABELS[p.rulers.face][lang]} (${pad2(faceStart)}°–${pad2(faceEnd)}°)`}
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border ${
+                          p.face
+                            ? 'border-amber-400/60 bg-amber-500/15 text-amber-300 font-semibold'
+                            : 'obs-elevated/70 obs-border text-[var(--text-secondary)]'
+                        }`}
                       >
-                        <BodyGlyph id={p.rulers.term} size={11} />
-                      </span>
-                      <span
-                        title={`${lang === 'zh' ? '迦勒底十度主' : 'Chaldean Face'}: ${BODY_LABELS[p.rulers.face][lang]}`}
-                        className="inline-flex items-center px-0.5 rounded obs-elevated border obs-border"
-                      >
-                        <BodyGlyph id={p.rulers.face} size={11} />
+                        <span className="text-[9px] text-[var(--text-muted)]">
+                          {lang === 'zh' ? '面' : 'F'}
+                        </span>
+                        <BodyGlyph id={p.rulers.face} size={10} />
+                        <span>
+                          {pad2(faceStart)}–{pad2(faceEnd)}°
+                        </span>
                       </span>
                     </div>
                   </td>
@@ -519,6 +634,8 @@ export const DignitiesTable: React.FC<DignitiesTableProps> = ({ snapshot }) => {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };
