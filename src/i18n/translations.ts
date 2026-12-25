@@ -53,14 +53,53 @@ export const PLANETARY_DAY_LABELS: Record<TraditionalPlanet, { zh: string; en: s
 
 export const HOUSE_SYSTEM_LABELS: Record<HouseSystemId, { zh: string; en: string }> = {
   placidus: { zh: '普拉西度 (Placidus)', en: 'Placidus' },
-  whole_sign: { zh: '整宫制 (Whole Sign)', en: 'Whole Sign' },
-  equal: { zh: '等宫制 (Equal)', en: 'Equal House' },
-  koch: { zh: '科赫 (Koch)', en: 'Koch' },
+  koch: { zh: '科赫制 (Koch)', en: 'Koch' },
+  topocentric: { zh: '拓扑 / 博利奇-佩奇 (Topocentric)', en: 'Topocentric (Polich-Page)' },
   regiomontanus: { zh: '雷吉奥蒙塔努斯 (Regiomontanus)', en: 'Regiomontanus' },
-  alcabitius: { zh: '阿卡比特 (Alcabitius)', en: 'Alcabitius' },
   campanus: { zh: '坎帕努斯 (Campanus)', en: 'Campanus' },
-  porphyry: { zh: '波菲里 (Porphyry)', en: 'Porphyry' },
+  alcabitius: { zh: '阿卡比特 (Alcabitius)', en: 'Alcabitius' },
+  porphyry: { zh: '波菲利 (Porphyry)', en: 'Porphyry' },
+  krusinski: { zh: '克鲁辛斯基-皮萨 (Krusinski-Pisa)', en: 'Krusinski-Pisa' },
+  whole_sign: { zh: '整宫制 (Whole Sign)', en: 'Whole Sign' },
+  equal: { zh: '上升等宫制 (Equal · ASC)', en: 'Equal (from ASC)' },
+  equal_mc: { zh: '中天等宫制 (Equal · MC)', en: 'Equal (from MC)' },
+  vehlow: { zh: '维洛等宫制 (Vehlow · ASC居中)', en: 'Vehlow Equal (ASC mid H1)' },
+  morinus: { zh: '莫里努斯 (Morinus)', en: 'Morinus' },
+  meridian: { zh: '子午线 / 轴向旋转 (Meridian)', en: 'Meridian / Axial Rotation' },
+  horizontal: { zh: '地平圈制 (Horizontal)', en: 'Horizontal / Azimuthal' },
+  sripati: { zh: '室利帕蒂 (Sripati · 印度分宫)', en: 'Sripati (Vedic Bhava)' },
 };
+
+export const HOUSE_SYSTEM_GROUPS: ReadonlyArray<{
+  labelZh: string;
+  labelEn: string;
+  systems: readonly HouseSystemId[];
+}> = [
+  {
+    labelZh: '象限分宫制 (Quadrant)',
+    labelEn: 'Quadrant Systems',
+    systems: [
+      'placidus',
+      'koch',
+      'topocentric',
+      'regiomontanus',
+      'campanus',
+      'alcabitius',
+      'porphyry',
+      'krusinski',
+    ],
+  },
+  {
+    labelZh: '整宫与等宫制 (Whole & Equal)',
+    labelEn: 'Whole Sign & Equal',
+    systems: ['whole_sign', 'equal', 'equal_mc', 'vehlow'],
+  },
+  {
+    labelZh: '赤道 / 地平 / 印度分宫',
+    labelEn: 'Equatorial / Horizon / Vedic',
+    systems: ['morinus', 'meridian', 'horizontal', 'sripati'],
+  },
+];
 
 export const ZODIAC_SYSTEM_LABELS: Record<ZodiacSystem, { zh: string; en: string }> = {
   tropical: { zh: '回归黄道', en: 'Tropical' },

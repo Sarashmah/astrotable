@@ -19,13 +19,21 @@ const GREENWICH: GeoLocation = {
 
 const ALL_HOUSE_SYSTEMS: HouseSystemId[] = [
   'placidus',
+  'koch',
+  'topocentric',
+  'regiomontanus',
+  'campanus',
+  'alcabitius',
+  'porphyry',
+  'krusinski',
   'whole_sign',
   'equal',
-  'koch',
-  'regiomontanus',
-  'alcabitius',
-  'campanus',
-  'porphyry',
+  'equal_mc',
+  'vehlow',
+  'morinus',
+  'meridian',
+  'horizontal',
+  'sripati',
 ];
 
 describe('House Systems, Angles, Aspects & Traditional Dignities', () => {

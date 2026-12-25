@@ -13,6 +13,7 @@ import {
   AYANAMSA_LABELS,
   BODY_LABELS,
   EPOCH_LABELS,
+  HOUSE_SYSTEM_GROUPS,
   HOUSE_SYSTEM_LABELS,
   OBSERVER_CENTER_LABELS,
   UI_TEXT,
@@ -26,17 +27,6 @@ interface SettingsDrawerProps {
   onClose: () => void;
   snapshot: ChartSnapshot;
 }
-
-const HOUSE_SYSTEMS: HouseSystemId[] = [
-  'placidus',
-  'whole_sign',
-  'equal',
-  'koch',
-  'regiomontanus',
-  'alcabitius',
-  'campanus',
-  'porphyry',
-];
 
 const AYANAMSAS: AyanamsaId[] = [
   'lahiri',
@@ -241,10 +231,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, onClose, s
                 onChange={(e) => updateSettings({ houseSystem: e.target.value as HouseSystemId })}
                 className="w-full px-2 py-1.5 rounded obs-elevated border obs-border outline-none"
               >
-                {HOUSE_SYSTEMS.map((hs) => (
-                  <option key={hs} value={hs}>
-                    {HOUSE_SYSTEM_LABELS[hs][lang]}
-                  </option>
+                {HOUSE_SYSTEM_GROUPS.map((grp) => (
+                  <optgroup key={grp.labelEn} label={lang === 'zh' ? grp.labelZh : grp.labelEn}>
+                    {grp.systems.map((hs) => (
+                      <option key={hs} value={hs}>
+                        {HOUSE_SYSTEM_LABELS[hs][lang]}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </label>

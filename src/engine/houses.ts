@@ -4,7 +4,9 @@ import {
   atan2D,
   cosD,
   eclipticToEquatorial,
+  equatorialToEcliptic,
   norm360,
+  RAD2DEG,
   shortestAngleDiff,
   sinD,
   tanD,
@@ -315,6 +317,164 @@ function computeAlcabitiusCusps(
   ];
 }
 
+/** Topocentric / Polich-Page (1961): exact pole-elevation tangent trisection, valid at all latitudes */
+function computeTopocentricCusps(
+  armc: number,
+  lat: number,
+  obl: number,
+  asc: number,
+  mc: number
+): number[] {
+  const tLat = tanD(lat);
+  const lat11 = Math.atan(tLat / 3) * RAD2DEG;
+  const lat12 = Math.atan((2 * tLat) / 3) * RAD2DEG;
+
+  const c11 = computeAscDeg(norm360(armc - 60), lat11, obl);
+  const c12 = computeAscDeg(norm360(armc - 30), lat12, obl);
+  const c2 = computeAscDeg(norm360(armc + 30), lat12, obl);
+  const c3 = computeAscDeg(norm360(armc + 60), lat11, obl);
+
+  return [
+    asc,
+    c2,
+    c3,
+    norm360(mc + 180),
+    norm360(c11 + 180),
+    norm360(c12 + 180),
+    norm360(asc + 180),
+    norm360(c2 + 180),
+    norm360(c3 + 180),
+    mc,
+    c11,
+    c12,
+  ];
+}
+
+/** Krusinski-Pisa-Goelzer: trisects the great circle through Ascendant & Zenith, projected via hour circles */
+function computeKrusinskiCusps(
+  armc: number,
+  lat: number,
+  obl: number,
+  asc: number,
+  mc: number
+): number[] {
+  const zenith: [number, number, number] = [
+    cosD(lat) * cosD(armc),
+    cosD(lat) * sinD(armc),
+    sinD(lat),
+  ];
+  const ascEq = eclipticToEquatorial(asc, 0, obl);
+  const ascVec: [number, number, number] = [
+    cosD(ascEq.decDeg) * cosD(ascEq.raDeg),
+    cosD(ascEq.decDeg) * sinD(ascEq.raDeg),
+    sinD(ascEq.decDeg),
+  ];
+
+  const solveAngle = (degFromAscTowardZenith: number): number => {
+    const c = cosD(degFromAscTowardZenith);
+    const s = sinD(degFromAscTowardZenith);
+    const px = c * ascVec[0] + s * zenith[0];
+    const py = c * ascVec[1] + s * zenith[1];
+    const ra = norm360(atan2D(py, px));
+    return computeMcDeg(ra, obl);
+  };
+
+  const c11 = solveAngle(60);
+  const c12 = solveAngle(30);
+  const c2 = solveAngle(-30);
+  const c3 = solveAngle(-60);
+
+  return [
+    asc,
+    c2,
+    c3,
+    norm360(mc + 180),
+    norm360(c11 + 180),
+    norm360(c12 + 180),
+    norm360(asc + 180),
+    norm360(c2 + 180),
+    norm360(c3 + 180),
+    mc,
+    c11,
+    c12,
+  ];
+}
+
+/** Morinus: divides Celestial Equator into 30° segments from ARMC, projected perpendicular to Ecliptic */
+function computeMorinusCusps(armc: number, obl: number): number[] {
+  return Array.from({ length: 12 }, (_, i) => {
+    const ra = norm360(armc + 90 + i * 30);
+    return equatorialToEcliptic(ra, 0, obl).lon;
+  });
+}
+
+/** Meridian / Axial Rotation (Zariel): divides Celestial Equator into 30° segments from ARMC via hour circles */
+function computeMeridianCusps(armc: number, obl: number): number[] {
+  return Array.from({ length: 12 }, (_, i) => {
+    const ra = norm360(armc + 90 + i * 30);
+    return computeMcDeg(ra, obl);
+  });
+}
+
+/** Horizontal / Azimuthal: divides the local Horizon into 30° azimuth intervals projected via vertical circles */
+function computeHorizontalCusps(armc: number, lat: number, obl: number): number[] {
+  const zenith: [number, number, number] = [
+    cosD(lat) * cosD(armc),
+    cosD(lat) * sinD(armc),
+    sinD(lat),
+  ];
+  const east: [number, number, number] = [-sinD(armc), cosD(armc), 0];
+  const south = cross(east, zenith);
+  // Upper meridian points South in Northern Hemisphere, North in Southern Hemisphere
+  const upperMeridian: [number, number, number] =
+    lat >= 0 ? south : [-south[0], -south[1], -south[2]];
+
+  const solveAz = (degFromEastTowardUpper: number): number => {
+    const c = cosD(degFromEastTowardUpper);
+    const s = sinD(degFromEastTowardUpper);
+    const dir: [number, number, number] = [
+      c * east[0] + s * upperMeridian[0],
+      c * east[1] + s * upperMeridian[1],
+      c * east[2] + s * upperMeridian[2],
+    ];
+    const normal = cross(dir, zenith);
+    return intersectPlaneWithEcliptic(normal, obl, dir);
+  };
+
+  const c1 = solveAz(0);
+  const c2 = solveAz(-30);
+  const c3 = solveAz(-60);
+  const c4 = solveAz(-90);
+  const c10 = solveAz(90);
+  const c11 = solveAz(60);
+  const c12 = solveAz(30);
+
+  return [
+    c1,
+    c2,
+    c3,
+    c4,
+    norm360(c11 + 180),
+    norm360(c12 + 180),
+    norm360(c1 + 180),
+    norm360(c2 + 180),
+    norm360(c3 + 180),
+    c10,
+    c11,
+    c12,
+  ];
+}
+
+/** Sripati (Vedic Bhava Chalit): cusps sit at midpoints between adjacent Porphyry Bhava Madhyas */
+function computeSripatiCusps(asc: number, mc: number): number[] {
+  const madhyas = computePorphyryCusps(asc, mc);
+  return Array.from({ length: 12 }, (_, i) => {
+    const prev = madhyas[(i + 11) % 12];
+    const curr = madhyas[i];
+    return norm360(prev + norm360(curr - prev) / 2);
+  });
+}
+
 /**
  * Compute full House System cusps and angles, transformed into the active ZodiacSystem.
  */
@@ -367,6 +527,12 @@ export function computeHouses(
   } else if (system === 'equal') {
     rawBaselineCusps = Array.from({ length: 12 }, (_, i) => norm360(ascTrop + i * 30));
     activeCusps = rawBaselineCusps.map(xform);
+  } else if (system === 'equal_mc') {
+    rawBaselineCusps = Array.from({ length: 12 }, (_, i) => norm360(mcTrop + (i - 9) * 30));
+    activeCusps = rawBaselineCusps.map(xform);
+  } else if (system === 'vehlow') {
+    rawBaselineCusps = Array.from({ length: 12 }, (_, i) => norm360(ascTrop - 15 + i * 30));
+    activeCusps = rawBaselineCusps.map(xform);
   } else {
     let solved: number[] | null = null;
     switch (system) {
@@ -375,6 +541,9 @@ export function computeHouses(
         break;
       case 'koch':
         solved = computeKochCusps(armc, latitudeDeg, obliquityDeg, ascTrop, mcTrop);
+        break;
+      case 'topocentric':
+        solved = computeTopocentricCusps(armc, latitudeDeg, obliquityDeg, ascTrop, mcTrop);
         break;
       case 'regiomontanus':
         solved = computeRegiomontanusCusps(armc, latitudeDeg, obliquityDeg, ascTrop, mcTrop);
@@ -387,6 +556,21 @@ export function computeHouses(
         break;
       case 'porphyry':
         solved = computePorphyryCusps(ascTrop, mcTrop);
+        break;
+      case 'krusinski':
+        solved = computeKrusinskiCusps(armc, latitudeDeg, obliquityDeg, ascTrop, mcTrop);
+        break;
+      case 'morinus':
+        solved = computeMorinusCusps(armc, obliquityDeg);
+        break;
+      case 'meridian':
+        solved = computeMeridianCusps(armc, obliquityDeg);
+        break;
+      case 'horizontal':
+        solved = computeHorizontalCusps(armc, latitudeDeg, obliquityDeg);
+        break;
+      case 'sripati':
+        solved = computeSripatiCusps(ascTrop, mcTrop);
         break;
     }
 

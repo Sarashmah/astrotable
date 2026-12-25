@@ -58,13 +58,21 @@ export type EclipticEpoch = 'trueOfDate' | 'meanOfDate' | 'j2000';
 
 export type HouseSystemId =
   | 'placidus'
+  | 'koch'
+  | 'topocentric'
+  | 'regiomontanus'
+  | 'campanus'
+  | 'alcabitius'
+  | 'porphyry'
+  | 'krusinski'
   | 'whole_sign'
   | 'equal'
-  | 'koch'
-  | 'regiomontanus'
-  | 'alcabitius'
-  | 'campanus'
-  | 'porphyry';
+  | 'equal_mc'
+  | 'vehlow'
+  | 'morinus'
+  | 'meridian'
+  | 'horizontal'
+  | 'sripati';
 
 export type AspectTypeId =
   | 'conjunction'

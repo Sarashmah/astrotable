@@ -12,10 +12,11 @@ import {
   Sun,
   Type,
 } from 'lucide-react';
-import { ChartSnapshot, ObserverCenter, PlanetCenterId, ZodiacSystem } from '../engine/types';
+import { ChartSnapshot, HouseSystemId, ObserverCenter, PlanetCenterId, ZodiacSystem } from '../engine/types';
 import { formatUtcOffset, pad2 } from '../engine/math';
 import {
   BODY_LABELS,
+  HOUSE_SYSTEM_GROUPS,
   HOUSE_SYSTEM_LABELS,
   OBSERVER_CENTER_LABELS,
   PLANETARY_DAY_LABELS,
@@ -164,18 +165,32 @@ export const TopControlBar: React.FC<TopControlBarProps> = ({
           </button>
         </div>
 
-        {/* Right: Quick Zodiac & Frame Switcher + Global Tools */}
+        {/* Right: Quick House, Zodiac & Frame Switcher + Global Tools */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="hidden xl:inline font-mono-num text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border obs-border text-[var(--text-secondary)]">
-            {HOUSE_SYSTEM_LABELS[settings.houseSystem][lang].split(' ')[0]} ·{' '}
-            <span
-              className={
-                snapshot.dignities.isDayChart ? 'text-[var(--accent-amber)]' : 'text-[var(--accent-violet)]'
-              }
-            >
-              {snapshot.dignities.isDayChart ? t.dayChart : t.nightChart}
-            </span>
+          <span
+            className={`hidden xl:inline font-mono-num text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border obs-border ${
+              snapshot.dignities.isDayChart ? 'text-[var(--accent-amber)]' : 'text-[var(--accent-violet)]'
+            }`}
+          >
+            {snapshot.dignities.isDayChart ? t.dayChart : t.nightChart}
           </span>
+
+          <select
+            value={settings.houseSystem}
+            onChange={(e) => updateSettings({ houseSystem: e.target.value as HouseSystemId })}
+            className="obs-elevated border obs-border rounded px-2 py-1 text-xs outline-none cursor-pointer max-w-[148px]"
+            title={lang === 'zh' ? '切换分宫制 (16种)' : 'House System (16 systems)'}
+          >
+            {HOUSE_SYSTEM_GROUPS.map((grp) => (
+              <optgroup key={grp.labelEn} label={lang === 'zh' ? grp.labelZh : grp.labelEn}>
+                {grp.systems.map((hs) => (
+                  <option key={hs} value={hs}>
+                    {HOUSE_SYSTEM_LABELS[hs][lang]}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
 
           <select
             value={settings.zodiacSystem}
