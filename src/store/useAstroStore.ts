@@ -12,7 +12,28 @@ import { DEFAULT_ASPECT_ORBS, DEFAULT_ENABLED_ASPECTS } from '../engine/aspects'
 import { CURATED_CITIES } from '../data/cities';
 import { LabelMode, Language } from '../i18n/translations';
 
-export type WorkbenchTab = 'positions' | 'dignities' | 'aspects' | 'calendars' | 'eclipses_stars';
+export type WorkbenchTab =
+  | 'positions'
+  | 'dignities'
+  | 'aspects'
+  | 'calendars'
+  | 'eclipses_stars'
+  | 'predictive'
+  | 'synastry';
+
+export type ActiveChartMode =
+  | 'natal'
+  | 'progressed_biwheel'
+  | 'progressed_single'
+  | 'solar_arc_biwheel'
+  | 'transit_biwheel'
+  | 'solar_return'
+  | 'synastry_biwheel'
+  | 'composite'
+  | 'davison'
+  | 'marks_ab'
+  | 'marks_ba';
+
 export type ThemeMode = 'dark' | 'light';
 
 export type InspectedChartItem =
@@ -49,7 +70,28 @@ interface AstroState {
   profiles: SavedProfile[];
   activeProfileId: string | null;
 
+  // Predictive & Relationship Chart State
+  activeChartMode: ActiveChartMode;
+  predictiveTargetMs: number;
+  firdariaNightNodes: 'end' | 'middle';
+  predictiveOrbDeg: number;
+  solarReturnYear: number;
+  partnerName: string;
+  partnerUtcMs: number;
+  partnerLocation: GeoLocation;
+  synastryOrbDeg: number;
+
   // Actions
+  setActiveChartMode: (mode: ActiveChartMode) => void;
+  setPredictiveTargetMs: (ms: number) => void;
+  setFirdariaNightNodes: (mode: 'end' | 'middle') => void;
+  setPredictiveOrbDeg: (orb: number) => void;
+  setSolarReturnYear: (year: number) => void;
+  setPartnerName: (name: string) => void;
+  setPartnerUtcMs: (ms: number) => void;
+  setPartnerLocation: (loc: GeoLocation) => void;
+  setSynastryOrbDeg: (orb: number) => void;
+  swapPartnerWithNatal: () => void;
   setUtcMs: (ms: number) => void;
   stepTime: (deltaMs: number) => void;
   setNow: () => void;
@@ -80,6 +122,7 @@ interface AstroState {
 }
 
 const DEFAULT_LOCATION: GeoLocation = CURATED_CITIES[0]; // Beijing
+const DEFAULT_PARTNER_LOCATION: GeoLocation = CURATED_CITIES[1] ?? CURATED_CITIES[0]; // Shanghai
 
 const memoryFallback = new Map<string, string>();
 const safeStorage: StateStorage = {
@@ -151,6 +194,35 @@ export const useAstroStore = create<AstroState>()(
         },
       ],
       activeProfileId: null,
+
+      activeChartMode: 'natal',
+      predictiveTargetMs: Date.now(),
+      firdariaNightNodes: 'end',
+      predictiveOrbDeg: 2.0,
+      solarReturnYear: new Date().getFullYear(),
+      partnerName: '对象 B',
+      partnerUtcMs: Date.UTC(1996, 5, 15, 4, 0, 0),
+      partnerLocation: DEFAULT_PARTNER_LOCATION,
+      synastryOrbDeg: 6.0,
+
+      setActiveChartMode: (activeChartMode) => set({ activeChartMode }),
+      setPredictiveTargetMs: (predictiveTargetMs) => set({ predictiveTargetMs }),
+      setFirdariaNightNodes: (firdariaNightNodes) => set({ firdariaNightNodes }),
+      setPredictiveOrbDeg: (predictiveOrbDeg) =>
+        set({ predictiveOrbDeg: Math.max(0.5, Math.min(8.5, predictiveOrbDeg)) }),
+      setSolarReturnYear: (solarReturnYear) => set({ solarReturnYear }),
+      setPartnerName: (partnerName) => set({ partnerName }),
+      setPartnerUtcMs: (partnerUtcMs) => set({ partnerUtcMs }),
+      setPartnerLocation: (partnerLocation) => set({ partnerLocation }),
+      setSynastryOrbDeg: (synastryOrbDeg) =>
+        set({ synastryOrbDeg: Math.max(1, Math.min(10, synastryOrbDeg)) }),
+      swapPartnerWithNatal: () =>
+        set((s) => ({
+          utcMs: s.partnerUtcMs,
+          location: s.partnerLocation,
+          partnerUtcMs: s.utcMs,
+          partnerLocation: s.location,
+        })),
 
       setUtcMs: (ms) => set({ utcMs: ms, activeProfileId: null }),
       stepTime: (deltaMs) => set((s) => ({ utcMs: s.utcMs + deltaMs, activeProfileId: null })),
@@ -320,6 +392,10 @@ export const useAstroStore = create<AstroState>()(
         labelMode: state.labelMode,
         spatioPanelOpen: state.spatioPanelOpen,
         profiles: state.profiles,
+        partnerName: state.partnerName,
+        partnerUtcMs: state.partnerUtcMs,
+        partnerLocation: state.partnerLocation,
+        firdariaNightNodes: state.firdariaNightNodes,
       }),
       merge: (persisted, current) => {
         const p = (persisted as Partial<AstroState>) || {};

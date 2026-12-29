@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Download, Eye, EyeOff, FileText, Info, Layers, Maximize2, Minimize2 } from 'lucide-react';
+import { Download, Eye, EyeOff, FileText, Info, Layers, Maximize2, Minimize2, RotateCcw } from 'lucide-react';
 import { AspectRecord, BodyId, ChartSnapshot } from '../engine/types';
+import { CrossAspectRecord } from '../engine/predictive';
 import { DEFAULT_VISIBLE_WHEEL_BODIES } from '../engine/computeChart';
 import { analyzeHouse } from '../engine/inspector';
 import {
@@ -19,8 +20,19 @@ import { AspectGlyph, BodyGlyph, ELEMENT_COLOR_VAR, SignGlyph } from './Glyphs';
 import { ASPECT_LABELS } from '../i18n/translations';
 import { ChartInspectorCard } from './ChartInspectorCard';
 
+export interface ChartWheelModeBadge {
+  label: string;
+  innerLabel?: string;
+  outerLabel?: string;
+  isDerived: boolean;
+  onResetToNatal: () => void;
+}
+
 interface ChartWheelProps {
   snapshot: ChartSnapshot;
+  outerSnapshot?: ChartSnapshot | null;
+  crossAspects?: CrossAspectRecord[] | null;
+  modeBadge?: ChartWheelModeBadge;
   onOpenPdfExport: () => void;
 }
 
@@ -131,7 +143,13 @@ function resolveLabelAngles(
   return new Map(nodes.map((n) => [n.id, n.pos]));
 }
 
-export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExport }) => {
+export const ChartWheel: React.FC<ChartWheelProps> = ({
+  snapshot,
+  outerSnapshot = null,
+  crossAspects = null,
+  modeBadge,
+  onOpenPdfExport,
+}) => {
   const {
     lang,
     hoveredBody,
@@ -301,6 +319,76 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
     }
     return set;
   }, [displayBodies, isGeoLike]);
+
+  const isBiWheel = Boolean(outerSnapshot);
+  const rPlanetInner = isBiWheel ? 156 : R_PLANET;
+  const rPlanetOuter = 197;
+  const rDivider = 176;
+  const rHouseIn = isBiWheel ? 128 : R_HOUSE_IN;
+  const rAspect = isBiWheel ? 124 : R_ASPECT;
+
+  const outerDisplayBodies = useMemo<WheelRenderItem[]>(() => {
+    if (!outerSnapshot) return [];
+    const items: WheelRenderItem[] = [];
+    for (const b of outerSnapshot.bodies) {
+      if (!visMap[b.id]) continue;
+      items.push({
+        id: b.id,
+        lon: b.ecliptic.lon,
+        signIndex: b.ecliptic.signIndex,
+        signDeg: b.ecliptic.signDeg,
+        house: b.house,
+        retrograde: b.retrograde,
+        isLotOrPoint: b.category === 'node' || b.category === 'point',
+      });
+    }
+    if (isGeoLike) {
+      const pof = outerSnapshot.dignities.lots.find((l) => l.id === 'PartOfFortune');
+      if (pof && visMap.PartOfFortune) {
+        items.push({
+          id: 'PartOfFortune',
+          lon: pof.lon,
+          signIndex: pof.signIndex,
+          signDeg: pof.signDeg,
+          house: pof.house,
+          retrograde: false,
+          isLotOrPoint: true,
+        });
+      }
+    }
+    return items;
+  }, [outerSnapshot, isGeoLike, visMap]);
+
+  const outerLabelAngles = useMemo(
+    () =>
+      resolveLabelAngles(
+        outerDisplayBodies.map((b) => ({ id: b.id, lon: b.lon })),
+        outerDisplayBodies.length > 13 ? 8.6 : 9.6
+      ),
+    [outerDisplayBodies]
+  );
+
+  const outerLonMap = useMemo(() => {
+    const map = new Map<BodyId, number>();
+    if (!outerSnapshot) return map;
+    for (const b of outerDisplayBodies) map.set(b.id, b.lon);
+    map.set('ASC', outerSnapshot.houses.asc);
+    map.set('MC', outerSnapshot.houses.mc);
+    map.set('DSC', outerSnapshot.houses.dsc);
+    map.set('IC', outerSnapshot.houses.ic);
+    return map;
+  }, [outerSnapshot, outerDisplayBodies]);
+
+  const outerVisibleIdSet = useMemo(() => {
+    const set = new Set<BodyId>(outerDisplayBodies.map((d) => d.id));
+    if (outerSnapshot && isGeoLike) {
+      set.add('ASC');
+      set.add('MC');
+      set.add('DSC');
+      set.add('IC');
+    }
+    return set;
+  }, [outerDisplayBodies, outerSnapshot, isGeoLike]);
 
   const labelAngles = useMemo(
     () =>
@@ -571,6 +659,37 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
         </div>
       </div>
 
+      {/* Derived / Bi-Wheel Mode Status Banner */}
+      {modeBadge && modeBadge.isDerived && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1 border-b obs-border bg-amber-500/10 text-[11px] font-mono-num">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-500/45 text-amber-400 font-semibold truncate">
+              {modeBadge.label}
+            </span>
+            {isBiWheel && (
+              <span className="flex items-center gap-2 text-[10px] text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />
+                  {modeBadge.innerLabel ?? (lang === 'zh' ? '内盘' : 'Inner')}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-sky-400 inline-block" />
+                  {modeBadge.outerLabel ?? (lang === 'zh' ? '外盘' : 'Outer')}
+                </span>
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={modeBadge.onResetToNatal}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-[var(--bg-surface)] text-amber-400 hover:bg-amber-500/15 text-[10px] cursor-pointer shrink-0"
+          >
+            <RotateCcw className="w-2.5 h-2.5" />
+            <span>{lang === 'zh' ? '返回本命盘' : 'Back to Natal'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Main SVG Wheel Canvas */}
       {!wheelCollapsed && (
         <div className="relative flex-1 flex items-center justify-center p-1.5 obs-grid-bg overflow-hidden min-h-[260px]">
@@ -674,11 +793,11 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
                 {snapshot.houses.cusps.map((cusp, idx) => {
                   const isAngle = idx === 0 || idx === 3 || idx === 6 || idx === 9;
                   const pOut = polarToSvg(cusp.lon, originLon, isAngle ? R_OUTER : R_HOUSE_OUT);
-                  const pIn = polarToSvg(cusp.lon, originLon, R_HOUSE_IN);
+                  const pIn = polarToSvg(cusp.lon, originLon, rHouseIn);
 
                   const nextLon = snapshot.houses.cusps[(idx + 1) % 12].lon;
                   const span = norm360(nextLon - cusp.lon);
-                  const midPos = polarToSvg(norm360(cusp.lon + span / 2), originLon, R_HOUSE_IN + 11);
+                  const midPos = polarToSvg(norm360(cusp.lon + span / 2), originLon, rHouseIn + 11);
                   const isHouseSelected =
                     inspectedItem?.kind === 'house' && inspectedItem.house === cusp.house;
                   const isHouseActive = isHouseSelected || hoveredHouse === cusp.house;
@@ -697,7 +816,7 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
                       }}
                     >
                       <path
-                        d={annularSectorPath(cusp.lon, span, originLon, R_HOUSE_IN, R_HOUSE_OUT)}
+                        d={annularSectorPath(cusp.lon, span, originLon, rHouseIn, R_HOUSE_OUT)}
                         fill={isHouseActive ? 'var(--accent-primary)' : 'transparent'}
                         fillOpacity={isHouseSelected ? 0.14 : isHouseActive ? 0.07 : 0}
                       />
@@ -769,11 +888,25 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
               </g>
             )}
 
+            {/* Bi-Wheel Divider Ring separating Outer Chart and Inner Natal Chart */}
+            {isBiWheel && (
+              <circle
+                cx={CX}
+                cy={CY}
+                r={rDivider}
+                fill="none"
+                stroke="var(--border-strong)"
+                strokeWidth="0.7"
+                strokeDasharray="3,2"
+                opacity="0.7"
+              />
+            )}
+
             {/* Inner House Ring & Aspect Ring */}
             <circle
               cx={CX}
               cy={CY}
-              r={R_HOUSE_IN}
+              r={rHouseIn}
               fill="none"
               stroke="var(--border-strong)"
               strokeWidth="0.9"
@@ -781,7 +914,7 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
             <circle
               cx={CX}
               cy={CY}
-              r={R_ASPECT}
+              r={rAspect}
               fill="var(--bg-canvas)"
               stroke="var(--border-hairline)"
               strokeWidth="0.6"
@@ -792,58 +925,99 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
             <line x1={CX} y1={CY - 8} x2={CX} y2={CY + 8} stroke="var(--border-strong)" strokeWidth="0.7" />
             <circle cx={CX} cy={CY} r="3" fill="none" stroke="var(--border-strong)" strokeWidth="0.7" />
 
-            {/* Aspect Chords inside Inner Circle */}
+            {/* Aspect Chords inside Inner Circle (Single-Wheel Internal Aspects OR Bi-Wheel Cross-Aspects) */}
             {showAspects && (
               <g>
-                {snapshot.aspects.map((asp) => {
-                  const lonA = bodyLonMap.get(asp.bodyA);
-                  const lonB = bodyLonMap.get(asp.bodyB);
-                  if (lonA === undefined || lonB === undefined) return null;
+                {isBiWheel && crossAspects
+                  ? crossAspects.map((asp) => {
+                      const lonA = bodyLonMap.get(asp.innerBody);
+                      const lonB = outerLonMap.get(asp.outerBody);
+                      if (lonA === undefined || lonB === undefined) return null;
+                      if (!visibleIdSet.has(asp.innerBody) || !outerVisibleIdSet.has(asp.outerBody)) {
+                        return null;
+                      }
+                      const pA = polarToSvg(lonA, originLon, rAspect - 1);
+                      const pB = polarToSvg(lonB, originLon, rAspect - 1);
+                      const isDirectHover = hoveredAspectId === asp.id;
+                      const isBodyRelated =
+                        activeFocusBody !== null &&
+                        (asp.innerBody === activeFocusBody || asp.outerBody === activeFocusBody);
+                      const dimmed =
+                        (activeFocusBody !== null && !isBodyRelated) ||
+                        (hoveredAspectId !== null && !isDirectHover);
+                      const baseOpacity = 0.25 + asp.strength * 0.55;
+                      const strokeColor = getAspectStroke(asp.nature);
 
-                  // Only render aspect lines between currently visible wheel elements
-                  if (!visibleIdSet.has(asp.bodyA) || !visibleIdSet.has(asp.bodyB)) {
-                    return null;
-                  }
+                      return (
+                        <line
+                          key={asp.id}
+                          x1={pA.x}
+                          y1={pA.y}
+                          x2={pB.x}
+                          y2={pB.y}
+                          stroke={strokeColor}
+                          strokeWidth={isDirectHover || isBodyRelated ? 1.9 : asp.major ? 1.05 : 0.75}
+                          strokeDasharray={asp.major ? undefined : '3,3'}
+                          opacity={dimmed ? 0.07 : isDirectHover || isBodyRelated ? 0.98 : baseOpacity}
+                          className="cursor-pointer transition-opacity duration-150"
+                          onMouseEnter={() => setHoveredAspectId(asp.id)}
+                          onMouseLeave={() => setHoveredAspectId(null)}
+                        >
+                          <title>
+                            {`${modeBadge?.innerLabel ?? 'A'} ${BODY_LABELS[asp.innerBody][lang]} ${ASPECT_LABELS[asp.type][lang]} ${modeBadge?.outerLabel ?? 'B'} ${BODY_LABELS[asp.outerBody][lang]} (Δ${asp.orb.toFixed(2)}°)`}
+                          </title>
+                        </line>
+                      );
+                    })
+                  : snapshot.aspects.map((asp) => {
+                      const lonA = bodyLonMap.get(asp.bodyA);
+                      const lonB = bodyLonMap.get(asp.bodyB);
+                      if (lonA === undefined || lonB === undefined) return null;
 
-                  const pA = polarToSvg(lonA, originLon, R_ASPECT - 1);
-                  const pB = polarToSvg(lonB, originLon, R_ASPECT - 1);
+                      // Only render aspect lines between currently visible wheel elements
+                      if (!visibleIdSet.has(asp.bodyA) || !visibleIdSet.has(asp.bodyB)) {
+                        return null;
+                      }
 
-                  const isDirectHover = hoveredAspectId === asp.id;
-                  const isBodyRelated =
-                    activeFocusBody !== null &&
-                    (asp.bodyA === activeFocusBody || asp.bodyB === activeFocusBody);
-                  const dimmed =
-                    (activeFocusBody !== null && !isBodyRelated) ||
-                    (hoveredAspectId !== null && !isDirectHover);
+                      const pA = polarToSvg(lonA, originLon, rAspect - 1);
+                      const pB = polarToSvg(lonB, originLon, rAspect - 1);
 
-                  const baseOpacity = 0.25 + asp.strength * 0.55;
-                  const strokeColor = getAspectStroke(asp.nature);
+                      const isDirectHover = hoveredAspectId === asp.id;
+                      const isBodyRelated =
+                        activeFocusBody !== null &&
+                        (asp.bodyA === activeFocusBody || asp.bodyB === activeFocusBody);
+                      const dimmed =
+                        (activeFocusBody !== null && !isBodyRelated) ||
+                        (hoveredAspectId !== null && !isDirectHover);
 
-                  return (
-                    <line
-                      key={asp.id}
-                      x1={pA.x}
-                      y1={pA.y}
-                      x2={pB.x}
-                      y2={pB.y}
-                      stroke={strokeColor}
-                      strokeWidth={isDirectHover || isBodyRelated ? 1.9 : asp.major ? 1.05 : 0.75}
-                      strokeDasharray={asp.major ? undefined : '3,3'}
-                      opacity={dimmed ? 0.08 : isDirectHover || isBodyRelated ? 0.98 : baseOpacity}
-                      className="cursor-pointer transition-opacity duration-150"
-                      onMouseEnter={() => setHoveredAspectId(asp.id)}
-                      onMouseLeave={() => setHoveredAspectId(null)}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setInspectedItem({ kind: 'aspect', aspectId: asp.id });
-                      }}
-                    >
-                      <title>
-                        {`${BODY_LABELS[asp.bodyA][lang]} ${asp.type} ${BODY_LABELS[asp.bodyB][lang]} (orb ${asp.orb.toFixed(2)}°)`}
-                      </title>
-                    </line>
-                  );
-                })}
+                      const baseOpacity = 0.25 + asp.strength * 0.55;
+                      const strokeColor = getAspectStroke(asp.nature);
+
+                      return (
+                        <line
+                          key={asp.id}
+                          x1={pA.x}
+                          y1={pA.y}
+                          x2={pB.x}
+                          y2={pB.y}
+                          stroke={strokeColor}
+                          strokeWidth={isDirectHover || isBodyRelated ? 1.9 : asp.major ? 1.05 : 0.75}
+                          strokeDasharray={asp.major ? undefined : '3,3'}
+                          opacity={dimmed ? 0.08 : isDirectHover || isBodyRelated ? 0.98 : baseOpacity}
+                          className="cursor-pointer transition-opacity duration-150"
+                          onMouseEnter={() => setHoveredAspectId(asp.id)}
+                          onMouseLeave={() => setHoveredAspectId(null)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInspectedItem({ kind: 'aspect', aspectId: asp.id });
+                          }}
+                        >
+                          <title>
+                            {`${BODY_LABELS[asp.bodyA][lang]} ${asp.type} ${BODY_LABELS[asp.bodyB][lang]} (orb ${asp.orb.toFixed(2)}°)`}
+                          </title>
+                        </line>
+                      );
+                    })}
               </g>
             )}
 
@@ -886,18 +1060,18 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
                 </g>
               )}
 
-            {/* Planets, Asteroids, Virtual Points & Lots with Exact Tick Pointers */}
+            {/* Planets, Asteroids, Virtual Points & Lots with Exact Tick Pointers (Inner Chart) */}
             <g>
               {displayBodies.map((body) => {
                 const exactLon = body.lon;
                 const displayLon = labelAngles.get(body.id) ?? exactLon;
 
-                const tickOuter = polarToSvg(exactLon, originLon, R_SIGN_IN);
-                const tickInner = polarToSvg(exactLon, originLon, R_SIGN_IN - 8);
-                const leaderEnd = polarToSvg(displayLon, originLon, R_PLANET + 14);
-                const glyphPos = polarToSvg(displayLon, originLon, R_PLANET);
-                const degPos = polarToSvg(displayLon, originLon, R_PLANET - 18);
-                const aspectDot = polarToSvg(exactLon, originLon, R_ASPECT);
+                const tickOuter = polarToSvg(exactLon, originLon, isBiWheel ? rDivider : R_SIGN_IN);
+                const tickInner = polarToSvg(exactLon, originLon, isBiWheel ? rDivider - 6 : R_SIGN_IN - 8);
+                const leaderEnd = polarToSvg(displayLon, originLon, rPlanetInner + (isBiWheel ? 11 : 14));
+                const glyphPos = polarToSvg(displayLon, originLon, rPlanetInner);
+                const degPos = polarToSvg(displayLon, originLon, rPlanetInner - (isBiWheel ? 15 : 18));
+                const aspectDot = polarToSvg(exactLon, originLon, rAspect);
 
                 const isFocused = activeFocusBody === body.id;
                 const isRulerOfInspectedHouse = highlightedHouseRulers.has(body.id);
@@ -994,6 +1168,69 @@ export const ChartWheel: React.FC<ChartWheelProps> = ({ snapshot, onOpenPdfExpor
                 );
               })}
             </g>
+
+            {/* Outer Ring Planets for Dual Bi-Wheel Modes (Progressed / Solar Arc / Transit / Synastry B) */}
+            {isBiWheel && (
+              <g>
+                {outerDisplayBodies.map((body) => {
+                  const exactLon = body.lon;
+                  const displayLon = outerLabelAngles.get(body.id) ?? exactLon;
+                  const tickOuter = polarToSvg(exactLon, originLon, R_SIGN_IN);
+                  const tickInner = polarToSvg(exactLon, originLon, R_SIGN_IN - 6);
+                  const glyphPos = polarToSvg(displayLon, originLon, rPlanetOuter);
+                  const degPos = polarToSvg(displayLon, originLon, rPlanetOuter - 14);
+                  const aspectDot = polarToSvg(exactLon, originLon, rAspect);
+                  const signMeta = ZODIAC_SIGNS[body.signIndex];
+                  const active = activeFocusBody === body.id;
+
+                  return (
+                    <g
+                      key={`outer-${body.id}`}
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHoveredBody(body.id)}
+                      onMouseLeave={() => setHoveredBody(null)}
+                    >
+                      <line
+                        x1={tickOuter.x}
+                        y1={tickOuter.y}
+                        x2={tickInner.x}
+                        y2={tickInner.y}
+                        stroke="#38bdf8"
+                        strokeWidth={active ? 2 : 1.2}
+                      />
+                      <circle
+                        cx={aspectDot.x}
+                        cy={aspectDot.y}
+                        r={active ? 2.6 : 1.5}
+                        fill="#38bdf8"
+                        opacity="0.85"
+                      />
+                      <g transform={`translate(${glyphPos.x - 7.5}, ${glyphPos.y - 7.5})`}>
+                        <BodyGlyph
+                          id={body.id}
+                          size={15}
+                          color={active ? '#f59e0b' : '#38bdf8'}
+                          strokeWidth={active ? 2 : 1.6}
+                        />
+                      </g>
+                      <text
+                        x={degPos.x}
+                        y={degPos.y + 2.5}
+                        textAnchor="middle"
+                        fontSize="7.4"
+                        fontFamily="JetBrains Mono, monospace"
+                        fill="#7dd3fc"
+                      >
+                        {Math.floor(body.signDeg)}°{body.retrograde ? 'R' : ''}
+                      </text>
+                      <title>
+                        {`${modeBadge?.outerLabel ?? (lang === 'zh' ? '外盘' : 'Outer')} · ${BODY_LABELS[body.id][lang]} · ${formatDms(body.signDeg)} ${lang === 'zh' ? signMeta.nameZh : signMeta.nameEn}${body.retrograde ? ' (Rx)' : ''}`}
+                      </title>
+                    </g>
+                  );
+                })}
+              </g>
+            )}
           </svg>
 
           {/* Interactive Click Inspector Card Overlay */}
